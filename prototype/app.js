@@ -25,6 +25,7 @@ const state = {
   gruendlichkeit: L.GRUENDLICHKEIT[0],
   version: null,
   verbrauch: null, pin: null, gesperrt: false, sicherung: null, unlesbar: 0,
+  offen: { vorgaben: true }, // aufgeklappte Abschnitte der Einstellungen
 };
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
@@ -1076,19 +1077,32 @@ function viewGesperrt() {
       statusBlock(),
       h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: entsperren }, 'Entsperren')));
 }
+// Macht aus einer Karte einen aufklappbaren Abschnitt. Die erste Überschrift wird zur Kopfzeile, stand steht rechts daneben.
+// Ob er offen ist, bleibt über das Neuzeichnen hinweg erhalten.
+function abschnitt(id, el, stand, offenVorgabe = false) {
+  if (!el) return null;
+  const kopf = el.querySelector(':scope > h2, :scope > div:first-child > h2');
+  if (!kopf) return el;
+  const offen = id in state.offen ? state.offen[id] : offenVorgabe;
+  const d = h('details', { class: 'card abschnitt', open: offen, ontoggle: (e) => { state.offen[id] = e.target.open; } },
+    h('summary', null, h('h2', null, kopf.textContent), stand ? h('span', { class: 'dim' }, stand) : null));
+  kopf.remove();
+  d.append(h('div', { class: 'inhalt' }, ...el.childNodes));
+  return d;
+}
 function viewEinstellungen() {
   const s = state.schluessel;
   const stand = { app: 'Ein Schlüssel ist hinterlegt.', env: 'Ein Schlüssel aus der Datei .env ist in Gebrauch.' };
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, ORT === 'onedrive' ? 'Wie die App für dich schreibt. Die Einstellungen liegen in deinem OneDrive.' : SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
     h('div', { class: 'zweispaltig' }, h('div', { class: 'spalte' },
-    schreibvorgaben(),
-    serienUndAnfragen(),
-    bildvorlage(),
+    abschnitt('vorgaben', schreibvorgaben(), state.e.ton + ', ' + state.e.laenge, true),
+    abschnitt('serien', serienUndAnfragen(), [L.serienListe(state.e.serien).length + ' Serien', L.angebotListe(state.e.angebote).length + ' Angebote'].join(', ')),
+    abschnitt('bild', bildvorlage()),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern'))),
     h('div', { class: 'spalte' },
-    s ? h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
+    s ? abschnitt('schluessel', h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
       h('p', { class: 'small' }, 'Damit Claude Posts schreiben kann, braucht die App einen Anthropic-API-Schlüssel. Die Aufrufe werden über dein Anthropic-Konto abgerechnet.'),
       h('p', { class: 'small' }, stand[s.quelle] || 'Es ist noch kein Schlüssel hinterlegt.'),
       s.aenderbar ? [
@@ -1099,15 +1113,15 @@ function viewEinstellungen() {
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
-      ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')) : null,
-    SERVER ? h('div', { class: 'card' }, h('h2', null, 'Gründlichkeit'),
+      ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')), s.quelle ? 'hinterlegt' : 'fehlt', !s.quelle) : null,
+    SERVER ? abschnitt('gruendlichkeit', h('div', { class: 'card' }, h('h2', null, 'Gründlichkeit'),
       h('p', { class: 'small' }, 'Wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet. Mehr Gründlichkeit kostet mehr.'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Gründlichkeit' }, L.GRUENDLICHKEIT.map((g) =>
         h('button', { class: 'chip', type: 'button', disabled: !!busy, 'aria-pressed': String(g === state.gruendlichkeit), onclick: () => saveGruendlichkeit(g) }, g + (g === L.GRUENDLICHKEIT[0] ? ' (Standard)' : '')))),
-      h('p', { class: 'dim' }, (ORT === 'onedrive' ? 'Gilt nur für dich.' : 'Gilt für alle Geräte.') + ' Rückfragen und Themensuche sind davon nicht betroffen.')) : null,
-    SERVER ? kostenKarte() : null,
-    SERVER && SERVER.pin ? pinKarte() : null,
-    sicherungKarte(),
+      h('p', { class: 'dim' }, (ORT === 'onedrive' ? 'Gilt nur für dich.' : 'Gilt für alle Geräte.') + ' Rückfragen und Themensuche sind davon nicht betroffen.')), state.gruendlichkeit) : null,
+    SERVER ? abschnitt('kosten', kostenKarte(), state.verbrauch ? usd(state.verbrauch.kosten) + (state.verbrauch.monatslimit > 0 ? ' von ' + usd(state.verbrauch.monatslimit) : '') : null) : null,
+    SERVER && SERVER.pin ? abschnitt('pin', pinKarte(), state.pin ? (state.pin.gesetzt ? 'gesetzt' : 'keine') : null, !!(state.pin && state.pin.aenderbar && !state.pin.gesetzt)) : null,
+    abschnitt('sicherung', sicherungKarte(), null, !!state.sicherung),
     SERVER && SERVER.version ? versionBlock() : null)));
 }
 function render() {
