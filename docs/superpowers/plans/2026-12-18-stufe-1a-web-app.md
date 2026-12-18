@@ -2,15 +2,15 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Die Funktionen des Prototyps als eigenständige, gehostete Web-App für Kollegen bei flexunite: Anmeldung, Firmenbereich, eigener KI-Schlüssel pro Person, Interview, drei Varianten, aktuelle Themen, Bild zum Post, Entwürfe.
+**Goal:** Die Funktionen des Prototyps als eigenständige, gehostete Web-App für Kollegen bei flexunite: Anmeldung, Firmenbereich, KI-Schlüssel pro Firma mit Monatslimit pro Person, Interview, drei Varianten, aktuelle Themen, Bild zum Post, Entwürfe.
 
-**Architecture:** Ein Next.js-Projekt (App Router) in `web/` für Oberfläche und Server. Die geprüfte Logik aus `prototype/logic.js` wandert unverändert nach `web/lib/post-logic/`. Alle Aufrufe an die Anthropic-API laufen über Server-Routen mit dem Schlüssel der angemeldeten Person. Postgres über Supabase mit Row Level Security trennt Firmen und Personen.
+**Architecture:** Ein Next.js-Projekt (App Router) in `web/` für Oberfläche und Server. Die geprüfte Logik aus `prototype/logic.js` wandert unverändert nach `web/lib/post-logic/`. Alle Aufrufe an die Anthropic-API laufen über Server-Routen mit dem Schlüssel der Firma, zu der die angemeldete Person gehört. Postgres über Supabase mit Row Level Security trennt Firmen und Personen.
 
 **Tech Stack:** Next.js (aktuelle stabile Version), TypeScript, Supabase (Postgres, Auth per E-Mail-Link), `@anthropic-ai/sdk`, Vitest, Playwright, Hosting in einer EU-Region.
 
 **Spec:** https://claude.ai/artifact/KeEChLCYencj2VuMf54xnM (Verweis in `docs/superpowers/specs/2026-12-18-linkedin-post-generator-design.md`)
 
-**Entwurf, noch nicht freigegeben.** Offen ist, ob der KI-Schlüssel pro Person (so steht es unten) oder pro Firma mit optionalem persönlichem Schlüssel hinterlegt wird. Task 3 und das Datenmodell werden nach Guys Antwort angepasst.
+**Entschieden von Guy am 18.12.2026:** ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, mit Monatslimit pro Person.
 
 **Nicht in diesem Plan, je ein eigener Plan danach:**
 - 1b: Anmeldung mit Microsoft-Firmenkonto, Teams-Paket, SharePoint-Webpart (wartet auf die App-Registrierung im Mandanten)
@@ -19,7 +19,7 @@
 ## Global Constraints
 
 - Modell: `claude-fable-5-2`. Modellname steht an genau einer Stelle (`web/lib/ai/model.ts`).
-- Der KI-Schlüssel einer Person verlässt den Server nie und erscheint in keinem Log. Gespeichert wird er verschlüsselt (AES-256-GCM, Schlüssel aus der Umgebungsvariable `KEY_ENCRYPTION_SECRET`, 32 Byte base64).
+- Der KI-Schlüssel einer Firma verlässt den Server nie und erscheint in keinem Log. Gespeichert wird er verschlüsselt (AES-256-GCM, Schlüssel aus der Umgebungsvariable `KEY_ENCRYPTION_SECRET`, 32 Byte base64).
 - Schweizer Rechtschreibung: nie ß, immer ss, in Oberfläche, Aufträgen an die KI und allen KI-Antworten (`ohneEszett` auf jede Antwort).
 - Ehrlichkeitsregel aus `logic.js` (`EHRLICH`) wird wörtlich übernommen und nie abgeschwächt.
 - Oberfläche und Posts auf Deutsch. Gestaltung wie im Prototyp: Grund `#050705`, Akzent `#8FDC3C`, Schrift Schibsted Grotesk, eckige Knoten, Radius 4 px.
@@ -34,7 +34,8 @@
 
 - Person A liest oder ändert Entwürfe von Person B derselben Firma: muss scheitern. Test in Task 2.
 - Person einer Firma liest das Firmenprofil einer anderen Firma: muss scheitern. Test in Task 2.
-- Ungültiger, abgelaufener oder fehlender KI-Schlüssel: verständliche Meldung mit Link zu den Einstellungen, kein Absturz, kein Schlüssel im Fehlertext. Test in Task 4.
+- Ungültiger, abgelaufener oder fehlender KI-Schlüssel: Verwalter sehen einen Link zu den Einstellungen, Mitglieder den Hinweis «Bitte deinen Verwalter, den Schlüssel zu hinterlegen». Kein Absturz, kein Schlüssel im Fehlertext. Test in Task 4.
+- Person erreicht ihr Monatslimit: Meldung mit dem Datum, ab dem es weitergeht, bereits erzeugte Entwürfe bleiben nutzbar. Zwei gleichzeitige Anfragen am Limit dürfen es nicht beide überschreiten. Test in Task 4.
 - KI liefert kein lesbares JSON oder weniger als drei Varianten: Meldung «Versuche es noch einmal», Eingaben bleiben erhalten. Test in Task 5.
 - Mitglied ohne Verwalterrolle versucht, das Firmenprofil zu ändern oder jemanden einzuladen: muss scheitern. Test in Task 2.
 
@@ -55,11 +56,13 @@ web/
   app/api/ai/post/route.ts             POST: drei Varianten
   app/api/ai/ueberarbeiten/route.ts    POST: Überarbeitung, gestreamt
   app/api/ai/themen/route.ts           POST: Themensuche mit Websuche
-  app/api/schluessel/route.ts          PUT, DELETE: KI-Schlüssel der Person
+  app/api/schluessel/route.ts          PUT, DELETE: KI-Schlüssel der Firma (nur Verwalter)
+  app/api/limit/route.ts               PUT: Monatslimit pro Person (nur Verwalter)
   components/                          Chips, Schritte, Vorschau, BildZumPost, Pruefliste
   lib/post-logic/index.ts              aus prototype/logic.js, typisiert
   lib/ai/model.ts                      Modellname
-  lib/ai/client.ts                     Anthropic-Client mit dem Schlüssel der Person
+  lib/ai/client.ts                     Anthropic-Client mit dem Schlüssel der Firma
+  lib/ai/verbrauch.ts                  Monatslimit prüfen und Verbrauch buchen
   lib/crypto/keybox.ts                 Ver- und Entschlüsseln des Schlüssels
   lib/supabase/{server,browser}.ts     Supabase-Clients
   lib/bild/zeichnen.ts                 Bild zum Post auf Canvas, aus prototype/app.js
@@ -74,12 +77,16 @@ web/
 | `firmen` | `id uuid pk`, `name text`, `erstellt timestamptz` | Mitglieder der Firma | Verwalter |
 | `mitglieder` | `firma_id`, `user_id` (auth.users), `rolle text check in ('verwalter','mitglied')`, pk beide | Mitglieder der Firma | Verwalter |
 | `firmenprofile` | `firma_id pk`, `was text`, `wen text`, `tabu text` | Mitglieder der Firma | Verwalter |
-| `personen` | `user_id pk`, `stil text`, `schluessel_chiffre text null`, `schluessel_endung text null` | nur die Person | nur die Person |
+| `personen` | `user_id pk`, `stil text` | nur die Person | nur die Person |
+| `firmenschluessel` | `firma_id pk`, `chiffre text`, `endung text`, `limit_pro_person int not null default 30` | niemand direkt; Sicht `firmenschluessel_info` (`firma_id`, `endung`, `limit_pro_person`) für Mitglieder | nur Server-Funktionen, aufgerufen von Verwaltern |
+| `verbrauch` | `user_id`, `firma_id`, `monat date`, `posts int`, pk (`user_id`, `monat`) | die Person selbst und Verwalter ihrer Firma | nur Server-Funktion `verbrauch_buchen` |
 | `entwuerfe` | `id uuid pk`, `user_id`, `firma_id`, `titel`, `ton`, `varianten jsonb`, `pruefen jsonb`, `quelle jsonb null`, `erstellt` | nur die Person | nur die Person |
 | `themen` | `id uuid pk`, `branche text`, `woche date`, `themen jsonb`, `ohne_suche bool` | alle Angemeldeten | nur Server-Funktion |
 | `einladungen` | `id`, `firma_id`, `email`, `rolle`, `eingeloest timestamptz null` | Verwalter | Verwalter |
 
-`schluessel_chiffre` wird über eine Sicht ohne diese Spalte an den Browser gegeben. Der Browser sieht nur `schluessel_endung` (die letzten vier Zeichen).
+Die Chiffre des Schlüssels erreicht den Browser nie. Er sieht über die Sicht nur die letzten vier Zeichen und das Limit.
+
+**Was zählt als Post:** ein Durchlauf mit drei Varianten (aus Interview oder aus einem Thema). Rückfragen und bis zu fünf Überarbeitungen je Entwurf zählen nicht. Die Themensuche zählt nicht, läuft aber höchstens einmal pro Branche und Woche.
 
 ---
 
@@ -115,33 +122,35 @@ web/
 - [ ] Step 4: Run, erwartet: alle bestanden.
 - [ ] Step 5: Anmeldeseite mit E-Mail-Link, `middleware.ts` leitet Unangemeldete nach `/anmelden`. Wer angemeldet ist und keine Mitgliedschaft hat, sieht «Firma anlegen» mit einem Namensfeld. Commit.
 
-### Task 3: KI-Schlüssel pro Person
+### Task 3: KI-Schlüssel pro Firma und Monatslimit pro Person
 
-**Files:** Create `web/lib/crypto/keybox.ts`, `web/tests/keybox.test.ts`, `web/app/api/schluessel/route.ts`, `web/app/(app)/einstellungen/page.tsx`
+**Files:** Create `web/lib/crypto/keybox.ts`, `web/tests/keybox.test.ts`, `web/lib/ai/verbrauch.ts`, `web/tests/rls/verbrauch.test.ts`, `web/app/api/schluessel/route.ts`, `web/app/api/limit/route.ts`, `web/app/(app)/einstellungen/page.tsx`; Modify `web/supabase/migrations/0001_schema.sql`
 
 **Interfaces:**
-- Produces: `verschluesseln(klartext: string, secret: string): string` (Format `v1.<iv base64>.<tag base64>.<daten base64>`), `entschluesseln(chiffre: string, secret: string): string`, `ladeSchluessel(userId: string): Promise<string | null>` (nur Server).
+- Produces: `verschluesseln(klartext: string, secret: string): string` (Format `v1.<iv base64>.<tag base64>.<daten base64>`), `entschluesseln(chiffre: string, secret: string): string`, `ladeFirmenschluessel(firmaId: string): Promise<string | null>` (nur Server). SQL-Funktion `verbrauch_buchen(p_firma uuid) returns table(erlaubt boolean, posts int, limit_pro_person int)`, die in einer Transaktion prüft und bei Erfolg um eins erhöht. `naechsterMonatsbeginn(heute: Date): string` für die Meldung am Limit.
 
-- [ ] Step 1: Tests: Hin und zurück ergibt den Klartext; zwei Verschlüsselungen desselben Textes unterscheiden sich; veränderte Chiffre wirft; falsches Secret wirft; Chiffre enthält den Klartext nicht.
+- [ ] Step 1: Tests `keybox`: Hin und zurück ergibt den Klartext; zwei Verschlüsselungen desselben Textes unterscheiden sich; veränderte Chiffre wirft; falsches Secret wirft; Chiffre enthält den Klartext nicht.
 - [ ] Step 2: Run, FAIL. Step 3: `keybox.ts` mit `node:crypto` AES-256-GCM umsetzen. Step 4: Run, PASS.
-- [ ] Step 5: `PUT /api/schluessel` mit `{schluessel}`: prüft Form `sk-ant-` am Anfang, prüft den Schlüssel mit einem kleinsten Aufruf an die API, speichert Chiffre und die letzten vier Zeichen. Antwort enthält nie den Schlüssel. `DELETE` löscht beides.
-- [ ] Step 6: Einstellungsseite: drei Schritte «Konto bei Anthropic anlegen», «Zahlungsart hinterlegen», «Schlüssel erzeugen und hier einfügen», Feld vom Typ `password`, Anzeige «Schlüssel endet auf ••••abcd», Knopf «Schlüssel entfernen». Commit.
+- [ ] Step 5: Tests `verbrauch` gegen die lokale Datenbank: bei Limit 2 sind die ersten zwei Buchungen `erlaubt = true`, die dritte `false` und `posts` bleibt 2; zehn gleichzeitige Buchungen bei Limit 3 ergeben genau drei erlaubte; ein neuer Monat beginnt bei 0; Mitglied a2 kann `firmenschluessel` nicht lesen und `verbrauch` nicht direkt schreiben; Verwalter a1 sieht den Verbrauch von a2, b1 nicht.
+- [ ] Step 6: Run, FAIL. Step 7: Tabellen, Sicht und Funktion in der Migration ergänzen. Step 8: Run, PASS.
+- [ ] Step 9: `PUT /api/schluessel` mit `{schluessel}`, nur für Verwalter (sonst 403): prüft Form `sk-ant-` am Anfang, prüft den Schlüssel mit einem kleinsten Aufruf an die API, speichert Chiffre und die letzten vier Zeichen. Antwort enthält nie den Schlüssel. `DELETE` löscht ihn. `PUT /api/limit` mit `{limitProPerson}` (ganze Zahl 1 bis 1000), nur für Verwalter.
+- [ ] Step 10: Einstellungsseite. Verwalter sehen: drei Schritte «Konto bei Anthropic anlegen», «Zahlungsart und Ausgabengrenze hinterlegen», «Schlüssel erzeugen und hier einfügen», Feld vom Typ `password`, Anzeige «Schlüssel endet auf ••••abcd», Knopf «Schlüssel entfernen», Feld «Posts pro Person und Monat», Tabelle mit dem Verbrauch je Person im laufenden Monat. Mitglieder sehen nur ihren eigenen Stand, zum Beispiel «12 von 30 Posts diesen Monat». Commit.
 
 ### Task 4: KI-Routen
 
 **Files:** Create `web/lib/ai/model.ts`, `web/lib/ai/client.ts`, `web/app/api/ai/{fragen,post,ueberarbeiten,themen}/route.ts`, `web/tests/ai-routen.test.ts`
 
 **Interfaces:**
-- Consumes: `ladeSchluessel`, Exporte aus `lib/post-logic`.
+- Consumes: `ladeFirmenschluessel`, `verbrauch_buchen`, Exporte aus `lib/post-logic`.
 - Produces:
   - `POST /api/ai/fragen` `{stichworte, ton, branche}` → `{fragen: string[3]}`
   - `POST /api/ai/post` `{stichworte?, ton, laenge, branche, antworten?, thema?, meinung?}` → `{id, varianten: Variante[3], pruefen: string[]}` und speichert den Entwurf
   - `POST /api/ai/ueberarbeiten` `{entwurfId, variante: 0|1|2, wunsch}` → Text-Stream, speichert am Ende
   - `POST /api/ai/themen` `{branche}` → `{themen: Thema[], stand: string, ohneSuche: boolean}`; liest zuerst `themen` der laufenden Woche, sucht nur, wenn dort nichts steht
-  - Fehlerform überall: `{fehler: 'kein_schluessel' | 'schluessel_ungueltig' | 'limit' | 'antwort_unlesbar' | 'unbekannt', meldung: string}` mit Status 400, 401, 429, 502, 500
+  - Fehlerform überall: `{fehler: 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'limit' | 'antwort_unlesbar' | 'unbekannt', meldung: string}` mit Status 400, 401, 402, 429, 502, 500. `monatslimit` nennt das Datum, ab dem es weitergeht. `limit` ist die Drosselung durch Anthropic.
 - Firmenprofil und Stil lädt der Server selbst aus der Datenbank, nie aus der Anfrage.
 
-- [ ] Step 1: Tests mit gefälschtem Anthropic-Client: ohne Schlüssel → 400 `kein_schluessel`; API meldet 401 → 401 `schluessel_ungueltig` und der Antworttext enthält den Schlüssel nicht; API meldet 429 → 429 `limit`; Antwort ohne JSON → 502 `antwort_unlesbar`; gültige Antwort mit ß → Ergebnis ohne ß und Entwurf gespeichert; Anfrage ohne Anmeldung → 401.
+- [ ] Step 1: Tests mit gefälschtem Anthropic-Client: ohne Schlüssel → 400 `kein_schluessel`; API meldet 401 → 401 `schluessel_ungueltig` und der Antworttext enthält den Schlüssel nicht; API meldet 429 → 429 `limit`; `verbrauch_buchen` meldet nicht erlaubt → 402 `monatslimit`, es geht kein Aufruf an die API und die Meldung enthält das Datum; schlägt der Aufruf an die API nach der Buchung fehl, wird die Buchung zurückgenommen; Antwort ohne JSON → 502 `antwort_unlesbar`; gültige Antwort mit ß → Ergebnis ohne ß und Entwurf gespeichert; Anfrage ohne Anmeldung → 401.
 - [ ] Step 2: Run, FAIL. Step 3: Routen umsetzen. Themensuche nutzt das Websuche-Werkzeug der Anthropic-API nach aktueller Dokumentation. Step 4: Run, PASS. Commit.
 
 ### Task 5: Oberfläche
@@ -152,7 +161,7 @@ web/
 - Consumes: Routen aus Task 4, `wrapText`, `BILDZEILE_MAX`.
 - Produces: `zeichneBild(canvas: HTMLCanvasElement, zeile: string): Promise<void>` aus `drawBild` im Prototyp, Grösse 1200×1200.
 
-- [ ] Step 1: Playwright-Test mit gefälschten KI-Routen: anmelden, Stichworte eingeben, drei Fragen sehen, antworten, drei Varianten sehen, Variante wechseln, «Text kopieren» zeigt «Kopiert», Bild ist sichtbar, Schlagzeile ändern zeichnet neu, Entwurf erscheint unter «Meine Entwürfe». Zweiter Test: Route antwortet `antwort_unlesbar`, Meldung erscheint, Stichworte stehen noch im Feld. Dritter Test: ohne Schlüssel führt «Weiter» zu einem Hinweis mit Link nach `/einstellungen`.
+- [ ] Step 1: Playwright-Test mit gefälschten KI-Routen: anmelden, Stichworte eingeben, drei Fragen sehen, antworten, drei Varianten sehen, Variante wechseln, «Text kopieren» zeigt «Kopiert», Bild ist sichtbar, Schlagzeile ändern zeichnet neu, Entwurf erscheint unter «Meine Entwürfe». Zweiter Test: Route antwortet `antwort_unlesbar`, Meldung erscheint, Stichworte stehen noch im Feld. Dritter Test: ohne Schlüssel sieht ein Verwalter bei «Weiter» einen Hinweis mit Link nach `/einstellungen`, ein Mitglied den Hinweis, den Verwalter zu bitten. Vierter Test: Route antwortet `monatslimit`, die Meldung mit Datum erscheint, das Menü zeigt «30 von 30 Posts diesen Monat».
 - [ ] Step 2: Run, FAIL. Step 3: Seiten nach dem Prototyp umsetzen (`prototype/app.js`, `style.css` als Vorlage für Aufbau, Texte und Gestaltung), Logo aus `branding/app-logo/logo.svg`. Bild als PNG herunterladen über einen normalen Download-Link. Step 4: Run, PASS.
 - [ ] Step 5: Mitglieder einladen auf der Einstellungsseite (nur Verwalter sichtbar). Commit.
 
