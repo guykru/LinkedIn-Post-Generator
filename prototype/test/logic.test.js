@@ -441,7 +441,25 @@ test('buildHookPrompt verlangt eine Note pro Vorschlag nach demselben Massstab',
 
 test('nachHookWechsel zeigt die Note des übernommenen Satzes und behält die übrigen Vorschläge', () => {
   const hook = { note: 6, urteil: 'alt', vorschlaege: [{ text: 'A', note: 8 }, { text: 'B', note: 7 }] };
-  assert.deepEqual(L.nachHookWechsel(hook, 'A'), { note: 8, urteil: '', vorschlaege: [{ text: 'B', note: 7 }], uebernommen: true });
+  assert.deepEqual(L.nachHookWechsel(hook, 'A', 'Alter Satz.'), { note: 8, urteil: '', vorschlaege: [{ text: 'B', note: 7 }], uebernommen: true, vorher: { satz: 'Alter Satz.', note: 6, urteil: 'alt' } });
   assert.equal(L.nachHookWechsel({ note: 6, urteil: '', vorschlaege: ['A', 'B'] }, 'A'), null);
   assert.equal(L.nachHookWechsel(null, 'A'), null);
+});
+
+test('bessereVorschlaege zeigt nur Einstiege, die klar über der jetzigen Note liegen, die besten zuerst', () => {
+  const hook = { note: 6, urteil: '', vorschlaege: [{ text: 'A', note: 6 }, { text: 'B', note: 8 }, { text: 'C', note: 5 }, { text: 'D', note: 9 }] };
+  assert.deepEqual(L.bessereVorschlaege(hook), [{ text: 'D', note: 9 }, { text: 'B', note: 8 }]);
+  assert.deepEqual(L.bessereVorschlaege({ note: 6, vorschlaege: ['alt ohne Note'] }), [{ text: 'alt ohne Note', note: null }]);
+  assert.deepEqual(L.bessereVorschlaege(null), []);
+});
+
+test('buildHookPrompt verlangt Vorschläge, die die Kritik beheben und besser sind als das Original', () => {
+  const p = L.buildHookPrompt({ text: 'x', profil: {} });
+  for (const s of ['Schwäche beheben', 'mindestens einen Punkt besser']) assert.ok(p.includes(s), s);
+});
+
+test('buildHookPrompt gibt die frühere Bewertung mit, damit der Massstab gleich bleibt', () => {
+  const p = L.buildHookPrompt({ text: 'Neuer Satz.\n\nRest', profil: {}, vorher: { satz: 'ALTERSATZ', note: 6, urteil: 'ALTESURTEIL' } });
+  for (const s of ['ALTERSATZ', 'ALTESURTEIL', 'Note 6', 'denselben Massstab']) assert.ok(p.includes(s), s);
+  assert.ok(!L.buildHookPrompt({ text: 'x', profil: {} }).includes('<frueher>'));
 });

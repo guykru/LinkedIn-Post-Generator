@@ -47,7 +47,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
-| 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Nach «Übernehmen» steht die neue Note oben |
+| 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Gezeigt werden nur Einstiege, die besser sind als der jetzige. Nach «Übernehmen» steht die neue Note oben, und eine neue Prüfung misst mit demselben Massstab |
 | 18.12.2026 | Knopf «In LinkedIn öffnen»: öffnet das Beitragsfenster mit dem Text, dort Bild anhängen und posten oder als Entwurf speichern |
 | 18.12.2026 | Posts, die Anfragen bringen: Ziel «Anfragen gewinnen» mit eigenen Angeboten und Kontaktweg, Standard ist ein Stichwort im Kommentar |
 | 18.12.2026 | Redaktionskalender mit Erinnerungen für Outlook, Kommentar-Helfer, Serien, Posts aus Ticket oder Notiz und Lernkurve aus den eigenen Ergebnissen |
