@@ -91,7 +91,22 @@ const RPC = {
   },
   firma_verlassen: () => null,
   mitglieder_uebersicht: () => [{ user_id: USER.id, email: USER.email, rolle: z.tabellen.mitglieder[0].rolle, posts: z.tabellen.verbrauch[0].posts }],
-  themen_speichern: (a) => { z.tabellen.themen.push({ firma_id: FIRMA, branche: a.p_branche, woche: a.p_woche, themen: a.p_themen, ohne_suche: a.p_ohne_suche }); return null; },
+  themen_speichern: (a) => {
+    const t = z.tabellen.themen;
+    const zeile = { firma_id: FIRMA, branche: a.p_branche, woche: a.p_woche, fokus: a.p_fokus ?? '', themen: a.p_themen, ohne_suche: a.p_ohne_suche, signatur: a.p_signatur };
+    const i = t.findIndex((x) => x.branche === zeile.branche && x.woche === zeile.woche && x.fokus === zeile.fokus);
+    if (i >= 0) t[i] = zeile; else t.push(zeile);
+    return null;
+  },
+  hilfe_buchen: () => {
+    z.hilfen = (z.hilfen ?? 0) + 1;
+    return [{ erlaubt: z.hilfen <= (z.hilfenLimit ?? 40), limit_pro_tag: z.hilfenLimit ?? 40 }];
+  },
+  ueberarbeitung_zuruecknehmen: (a) => {
+    const e = z.tabellen.entwuerfe.find((x) => x.id === a.p_entwurf);
+    if (e && e.ueberarbeitungen > 0) e.ueberarbeitungen -= 1;
+    return null;
+  },
   mein_stand: () => [{ posts: z.tabellen.verbrauch[0].posts, limit_pro_person: z.tabellen.firmenschluessel_info[0].limit_pro_person, endung: z.tabellen.firmenschluessel_info[0].endung }],
 };
 
@@ -117,7 +132,6 @@ async function anthropic(req, res, url) {
   z.kiAufrufe += 1;
   if (z.ki === '429') return json(res, 429, { type: 'error', error: { type: 'rate_limit_error', message: 'langsam' } });
   const prompt = String(body.messages?.[0]?.content ?? '');
-  if (body.stream) return sse(res, 'Kürzer: Citrix migriert, Montag lief alles. Groß.');
   let text;
   if (z.ki === 'unlesbar') text = 'Das kann ich leider nicht als JSON liefern.';
   else if (prompt.includes('"fragen"')) text = JSON.stringify({ fragen: ['Was war die größte Hürde?', 'Wie viele Leute waren beteiligt?', 'Was würdest du anders machen?'] });
@@ -125,7 +139,9 @@ async function anthropic(req, res, url) {
   else if (prompt.includes('"folien"')) text = JSON.stringify({ folien: [{ titel: 'Die beste Migration bemerkt niemand', text: 'Ein Wochenende, keine Störung.' }, { titel: 'Generalprobe', text: 'Zwei Wochen vorher.' }, { titel: 'Und bei euch?', text: 'Was ist euer wichtigster Schritt?' }] });
   else if (prompt.includes('"antworten"')) text = JSON.stringify({ antworten: [{ art: 'Kurz und herzlich', text: 'Danke dir! Genau so war es.' }, { art: 'Mit Rückfrage', text: 'Wie testet ihr den Rückweg?' }], nachricht: prompt.includes('CHECKLISTE') ? 'Hallo, hier ist die Checkliste. Melde dich bei Fragen.' : '' });
   else if (prompt.includes('"themen"')) text = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Neue Lücke in VPN-Gateways', warum: 'Viele KMU nutzen sie.', quelle_titel: 'Hersteller', quelle_url: 'https://example.com/advisory' }] });
-  else text = JSON.stringify(VARIANTEN);
+  else if (prompt.includes('"varianten"')) text = JSON.stringify(VARIANTEN);
+  else text = 'Kürzer: Citrix migriert, Montag lief alles. Groß.';
+  if (body.stream) return sse(res, text);
   json(res, 200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
 }
 

@@ -24,6 +24,7 @@ Schritte mit **Guy** davor macht Guy selbst, weil sie Konten, Zahlungsdaten oder
 | `DEPLOY_HOOK_URL` | Adresse des Hosting-Anbieters, die eine neue Auslieferung anstösst |
 
 7. In der App anmelden, Firma anlegen, unter «Einstellungen» den KI-Schlüssel von Anthropic hinterlegen und das Monatslimit setzen.
+8. **Guy:** Neue Konten einschränken. In Supabase unter Authentication, Hooks den «Before User Created Hook» einschalten, Typ Postgres, Funktion `public.registrierung_pruefen`. Danach kann sich nur noch anmelden, wer eine offene Einladung hat. Ganze Domains ohne Einladung freigeben, zum Beispiel die eigene: im SQL-Editor `insert into public.registrierung_domains (domain) values ('flexunite.ch');`. Solange es noch keine Firma gibt, lässt die Funktion jede Adresse zu, damit die erste Person die Firma anlegen kann.
 
 ## Aktualisieren über Git
 
@@ -60,4 +61,4 @@ BILDER=1 npx playwright test bilder   # Bilder fürs README neu aufnehmen
 
 ## Was noch nicht gegen die echten Dienste geprüft ist
 
-Die Tests laufen gegen ein lokales Postgres und gegen nachgebaute Dienste für Supabase und Anthropic. Vor dem ersten echten Einsatz einmal von Hand prüfen: Anmeldung per E-Mail-Link, Schlüssel hinterlegen, einen Post erzeugen, Themensuche.
+Die Tests laufen gegen ein lokales Postgres und gegen nachgebaute Dienste für Supabase und Anthropic. Vor dem ersten echten Einsatz einmal von Hand prüfen: Anmeldung per E-Mail-Link, Ablehnung einer Adresse ohne Einladung (Hook aus Schritt 8), Schlüssel hinterlegen, einen Post erzeugen, Themensuche.

@@ -21,7 +21,7 @@ export function KommentarHelfer({ entwuerfe, start }: { entwuerfe: EntwurfKurz[]
     const d = entwuerfe.find((x) => x.id === postId);
     const post = d ? (d.varianten[d.ergebnis?.variante ?? 0] ?? d.varianten[0])?.text ?? '' : postText;
     setLaeuft('Claude überlegt sich drei Antworten'); setFehler(null); setHinweis(null);
-    const r = await ruf<Vorschlaege>('/api/ai/antworten', { kommentar, post });
+    const r = await ruf<Vorschlaege>('/api/ai/antworten', { kommentar, post, angebot: d?.angebot ?? '' });
     setLaeuft(null);
     if (!r.ok) { setFehler(r.fehler); return; }
     setErgebnis(r.daten);

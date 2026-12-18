@@ -162,7 +162,7 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
     setStrom(null); setLaeuft(null);
     if (!r.ok) { setFehler(r.fehler); return; }
     if (!r.daten) { setFehler({ fehler: 'antwort_unlesbar', meldung: 'Claude hat keinen Text geliefert. Versuche es noch einmal.' }); return; }
-    setzeVariante({ text: r.daten, hook: null });
+    setzeVariante({ text: r.daten, hook: null, folien: null });
   }
 
   async function hookPruefen() {

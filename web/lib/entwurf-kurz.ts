@@ -3,9 +3,9 @@ import type { Ergebnis, Variante } from '@/lib/post-logic';
 /** Was Kalender, Entwurfsliste und Kommentar-Helfer von einem Entwurf brauchen. */
 export interface EntwurfKurz {
   id: string; titel: string; ton: string; erstellt: string; varianten: Variante[];
-  geplant: string | null; gepostet: boolean; ergebnis: Ergebnis | null; serie: { name: string; nr: number } | null;
+  geplant: string | null; gepostet: boolean; ergebnis: Ergebnis | null; serie: { name: string; nr: number } | null; angebot: string | null;
 }
-export const ENTWURF_KURZ = 'id, titel, ton, erstellt, varianten, geplant, gepostet, ergebnis, serie';
+export const ENTWURF_KURZ = 'id, titel, ton, erstellt, varianten, geplant, gepostet, ergebnis, serie, angebot';
 
 /** Heute in Schweizer Zeit als JJJJ-MM-TT. */
 export function heuteZuerich(jetzt = new Date()): string {

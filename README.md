@@ -16,11 +16,11 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
 - **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
 - **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, wenn doch etwas Vertrauliches im Text bleibt.
-- **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer.
-- **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook.
-- **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort, gibt es die passende Direktnachricht dazu. Die App liest und schreibt nichts auf LinkedIn.
+- **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer. Gezählt werden nur gepostete Folgen.
+- **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook. Ein eigenes Datum gilt ab heute und erst, wenn es fertig eingegeben ist.
+- **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort als ganzes Wort, gibt es die passende Direktnachricht dazu, mit dem Angebot des gewählten Posts. Die App liest und schreibt nichts auf LinkedIn.
 - **Lernkurve:** Reaktionen und Kommentare zu geposteten Entwürfen eintragen. Neue Posts orientieren sich an den stärksten.
-- **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags, feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
+- **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags (feste Firmen-Hashtags kommen zuerst und zählen mit), feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
 - **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
 - **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
 - **Bildvorlage:** Akzentfarbe, Hintergrund, Platz des Logos und Schrift für Bild und Karussell, mit Vorschau.
@@ -49,6 +49,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Alle Befunde der unabhängigen Prüfung behoben. Web-App: Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare und Überarbeiten zählen gegen ein Tageslimit von 40 pro Person, Themen werden je Suchgebiet eine Woche lang zwischengespeichert, lange Antworten kommen vollständig an, strenge Sicherheitsregeln für den Browser, neue Konten nur mit Einladung. Beide Versionen: Kalender plant erst beim Verlassen des Datumsfelds, Kommentar-Helfer erkennt das Stichwort nur als ganzes Wort und nennt das richtige Angebot, feste Hashtags zählen zur erlaubten Zahl, Folgennummern zählen nur Gepostetes |
 | 18.12.2026 | Kosten besser im Griff: Beim Betrieb mit Docker zählen auch abgebrochene KI-Aufrufe, ohne eigenes Monatslimit gelten 20 US-Dollar, andere Geräte im Netz brauchen immer eine PIN, und falsche PINs sperren nur das eine Gerät. Das Surface installiert nur Stände, deren Prüfung auf GitHub bestanden ist |
 | 18.12.2026 | Web-App hat jetzt alle Funktionen der Docker-Version: Hook-Check mit Noten, Karussell-PDF, Posts aus Ticket oder Notiz, Posts für Anfragen mit Angeboten und Kontaktweg, Serien, Redaktionskalender mit Outlook-Erinnerungen, Kommentar-Helfer und Lernkurve. Bildvorlage, Serien und Angebote legt der Verwalter pro Firma fest |
 | 18.12.2026 | Aktuelle Themen mit Suchgebiet: alles durchsuchen wie bisher oder gezielt nach Sicherheit, Microsoft 365, Citrix, Cloud, Netzwerk, KI oder einem eigenen Begriff |
@@ -78,7 +79,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut und getestet, liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und unabhängig geprüft (alle Befunde vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
 | 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | geplant |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
@@ -144,7 +145,9 @@ Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 <img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
 
 - **Ein KI-Schlüssel pro Firma:** Der Verwalter hinterlegt ihn einmal. Er wird mit AES-256-GCM verschlüsselt gespeichert, verlässt den Server nie und wird nie wieder angezeigt.
-- **Monatslimit pro Person:** Vorgabe 30 Posts. Rückfragen, bis zu fünf Überarbeitungen je Entwurf und die Themensuche zählen nicht.
+- **Monatslimit pro Person:** Vorgabe 30 Posts. Dazu ein Tageslimit von 40 Hilfsaufrufen pro Person für Rückfragen, Themensuche, Hook-Check, Karussell, Kommentar-Helfer und Überarbeiten (bis zu fünf je Entwurf, eine gescheiterte zählt nicht). Die Themen der Woche werden je Suchgebiet einmal gesucht und dann für die ganze Firma gespeichert.
+- **Nur mit Einladung:** Neue Konten entstehen nur mit einer offenen Einladung oder für freigegebene Domains (Einrichtung in [docs/betrieb.md](docs/betrieb.md)). Wer aus einer Firma entfernt wird, sieht deren Entwürfe nicht mehr.
+- **Strenge Sicherheitsregeln im Browser:** Eine Content-Security-Policy mit Nonce lässt nur die Skripte der App laufen.
 - **Planen und lernen:** Termine, «gepostet» und die Ergebnisse speichert jede Person für ihre eigenen Entwürfe. Serie, Angebot und Herkunft eines Entwurfs kann niemand nachträglich ändern.
 - **Getrennte Daten:** Zugriffsregeln in der Datenbank sorgen dafür, dass niemand Entwürfe anderer Personen oder Daten anderer Firmen sieht.
 - **Aktualisierung über Git:** Ein Push auf `main` lässt alle Tests laufen und liefert danach neu aus.

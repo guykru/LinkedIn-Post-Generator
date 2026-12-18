@@ -79,9 +79,9 @@ test('der Zähler der Überarbeitungen ist nicht von aussen schreibbar und endet
 });
 
 test('Themen lassen sich nur für die laufende Woche speichern', async () => {
-  await expect(als(db, a2, () => db.query(`select themen_speichern('IT', (current_date + 14), '[{"titel":"erfunden"}]'::jsonb, false)`))).rejects.toThrow();
-  await expect(als(db, a2, () => db.query(`select themen_speichern('IT', '2020-01-06', '[{"titel":"erfunden"}]'::jsonb, false)`))).rejects.toThrow();
-  await als(db, a2, () => db.query(`select themen_speichern('IT', date_trunc('week', (now() at time zone 'Europe/Zurich'))::date, '[{"titel":"x"}]'::jsonb, false)`));
+  await expect(als(db, a2, () => db.query(`select themen_speichern('IT', (current_date + 14), '', '[{"titel":"erfunden"}]'::jsonb, false, 'x')`))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(`select themen_speichern('IT', '2020-01-06', '', '[{"titel":"erfunden"}]'::jsonb, false, 'x')`))).rejects.toThrow();
+  await als(db, a2, () => db.query(`select themen_speichern('IT', date_trunc('week', (now() at time zone 'Europe/Zurich'))::date, '', '[{"titel":"x"}]'::jsonb, false, 'x')`));
 });
 
 test('ein Mitglied kann die Firma verlassen und danach eine eigene anlegen; der letzte Verwalter bleibt', async () => {

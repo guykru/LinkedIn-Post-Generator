@@ -11,6 +11,9 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: '#050705' };
 
+// Jede Seite wird pro Anfrage erzeugt, damit Next die Nonce der Content-Security-Policy einsetzen kann (siehe proxy.ts)
+export const dynamic = 'force-dynamic';
+
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html lang="de-CH">

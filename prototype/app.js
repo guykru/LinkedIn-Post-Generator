@@ -132,7 +132,7 @@ async function ladeVomServer() {
   }
   if (!dirty.profil) state.profil = profil;
   if (!dirty.stil) state.stil = stil;
-  state.drafts = d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+  state.drafts = L.offenesErgebnisAbgleichen(d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt))), state.result);
   local.set('drafts', state.drafts.slice(0, 50));
 }
 // Die Vorgaben für Ton, Länge und Branche gelten, bis jemand im Formular selbst etwas wählt
@@ -780,6 +780,12 @@ function viewEntwuerfe() {
       : h('div', { class: 'card' }, h('p', { class: 'small' }, 'Noch keine Entwürfe. Dein erster Post ist drei Minuten entfernt.'),
           h('button', { class: 'btn primary', type: 'button', style: 'align-self: flex-start', onclick: () => go('neu') }, 'Neuen Post beginnen')));
 }
+// Erst beim Verlassen des Felds oder mit Enter planen, sonst plant schon die erste Ziffer des Jahres
+function planeAusFeld(d, feld, heute) {
+  if (!feld.value) return;
+  const datum = L.gueltigerTermin(feld.value, heute);
+  if (datum) plane(d, datum); else { err = 'Wähle ein Datum ab heute, höchstens zwei Jahre voraus.'; renderStatus(); }
+}
 function plane(d, datum) {
   if (datum) d.geplant = datum; else delete d.geplant;
   hint = datum ? '«' + (d.titel || 'Ohne Titel') + '» ist für ' + datumText(datum) + ' eingeplant.' : 'Termin entfernt.';
@@ -826,7 +832,7 @@ function viewKalender() {
         h('button', { class: 'linkknopf titel', type: 'button', onclick: () => oeffne(d) }, d.titel || 'Ohne Titel'),
         h('span', { class: 'row' },
           h('button', { class: 'btn outline small', type: 'button', onclick: () => plane(d, L.naechsteTermine(heute, state.drafts.filter((x) => x.geplant && !x.gepostet).map((x) => x.geplant), 1)[0]) }, 'Auf ' + datumText(frei)),
-          h('input', { type: 'date', 'aria-label': 'Anderer Tag für ' + (d.titel || 'Ohne Titel'), min: heute, onchange: (e) => { if (e.target.value) plane(d, e.target.value); } })))))
+          h('input', { type: 'date', 'aria-label': 'Anderer Tag für ' + (d.titel || 'Ohne Titel'), min: heute, onblur: (e) => planeAusFeld(d, e.target, heute), onkeydown: (e) => { if (e.key === 'Enter') planeAusFeld(d, e.target, heute); } })))))
         : h('p', { class: 'small' }, state.drafts.length ? 'Alle Entwürfe sind eingeplant oder gepostet.' : 'Noch keine Entwürfe. Schreib zuerst einen Post, dann lässt er sich hier einplanen.')));
 }
 function findeAntworten() {
@@ -835,7 +841,7 @@ function findeAntworten() {
   const d = state.drafts.find((x) => x.id === k.postId);
   const post = d ? (d.varianten[(d.ergebnis && d.ergebnis.variante) || 0] || d.varianten[0]).text : k.post;
   run('Claude überlegt sich drei Antworten', async () => {
-    k.ergebnis = L.parseReplies(await askJson(L.buildReplyPrompt({ kommentar: k.kommentar, post, profil: state.profil, einstellungen: state.e }), { modelTier: 'default' }));
+    k.ergebnis = L.parseReplies(await askJson(L.buildReplyPrompt({ kommentar: k.kommentar, post, profil: state.profil, einstellungen: state.e, angebot: d ? d.angebot : '' }), { modelTier: 'default' }));
   });
 }
 function viewKommentare() {

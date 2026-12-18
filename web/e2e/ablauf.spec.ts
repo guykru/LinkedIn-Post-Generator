@@ -31,6 +31,21 @@ test('ohne Anmeldung landet man auf der Anmeldeseite', async ({ page }) => {
   await expect(page.getByLabel('E-Mail-Adresse')).toBeVisible();
 });
 
+test('jede Seite kommt mit einer strengen Content-Security-Policy, und die App läuft damit', async ({ page }) => {
+  const fehler: string[] = [];
+  page.on('console', (m) => { if (m.type() === 'error' && /Content Security Policy/i.test(m.text())) fehler.push(m.text()); });
+  const antwort = await page.goto('/anmelden');
+  const csp = antwort!.headers()['content-security-policy'] ?? '';
+  expect(csp).toMatch(/script-src 'self' 'nonce-[^']+' 'strict-dynamic'/);
+  expect(csp).toContain("object-src 'none'");
+  expect(csp).toContain("frame-ancestors 'none'");
+  // Das Formular ist interaktiv, also laufen die Skripte der App trotz der Regeln
+  await page.getByLabel('E-Mail-Adresse').fill('neu@example.com');
+  await page.getByRole('button', { name: 'Link schicken' }).click();
+  await expect(page.getByText(/Der Link ist unterwegs|nicht verschickt/)).toBeVisible();
+  expect(fehler).toEqual([]);
+});
+
 test('von Stichworten zu drei Varianten mit Bild, Entwurf wird gespeichert', async ({ page, context, request }) => {
   await zustand(request, mitSchluessel());
   await anmelden(context);
@@ -215,7 +230,7 @@ async function dreiVarianten(page: import('@playwright/test').Page) {
   await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
 }
 
-test('Aus Ticket oder Notiz: ohne Rückfragen direkt zu den Varianten, Titel nennt die Notiz', async ({ page, context, request }) => {
+test('Aus Ticket oder Notiz: ohne Rückfragen direkt zu den Varianten, Titel ist die Bildzeile', async ({ page, context, request }) => {
   await zustand(request, mitSchluessel());
   await anmelden(context);
   await page.goto('/');
@@ -226,7 +241,9 @@ test('Aus Ticket oder Notiz: ohne Rückfragen direkt zu den Varianten, Titel nen
   await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
   await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
   await page.goto('/entwuerfe');
-  await expect(page.getByRole('heading', { name: /^Aus Notiz: Profil-Server voll/ })).toBeVisible();
+  // Titel ist die Bildzeile der ersten Variante, nie der rohe Anfang der Notiz (könnte Ticketnummer oder Kunde enthalten)
+  await expect(page.getByRole('heading', { name: 'Montag lief alles' })).toBeVisible();
+  await expect(page.getByText('Profil-Server voll')).toHaveCount(0);
 });
 
 test('Anfragen gewinnen: ohne Angebot ein Hinweis, mit Angebot führt der Post zum Kommentar-Helfer mit Direktnachricht', async ({ page, context, request }) => {
@@ -279,6 +296,23 @@ test('Hook-Check zeigt nur bessere Vorschläge, Übernehmen ersetzt die erste Ze
   await page.getByRole('link', { name: 'Öffnen' }).click();
   await expect(page.getByRole('img', { name: 'Note 8 von 10' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Karussell mit 3 Folien' })).toBeVisible();
+});
+
+test('Kalender: das Datumsfeld plant erst beim Verlassen und nie in die Vergangenheit', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), entwuerfe: [ENTWURF(1, 'Backup zurückgespielt')] });
+  await anmelden(context);
+  await page.goto('/kalender');
+  const feld = page.getByLabel('Anderes Datum für «Backup zurückgespielt»');
+  // So sieht es aus, während jemand das Jahr tippt
+  await feld.fill('0002-12-20');
+  await expect(page.getByText(/eingeplant\./)).toHaveCount(0);
+  await feld.blur();
+  await expect(page.getByText('Wähle ein Datum ab heute, höchstens zwei Jahre voraus.')).toBeVisible();
+  await expect(page.getByText('Noch nichts geplant')).toBeVisible();
+  const bald = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  await feld.fill(bald);
+  await feld.blur();
+  await expect(page.getByText(/«Backup zurückgespielt» ist für .* eingeplant\./)).toBeVisible();
 });
 
 test('Kalender: Entwurf einplanen, Outlook-Datei, als gepostet markieren, Ergebnis eintragen, Lernkarte', async ({ page, context, request }) => {

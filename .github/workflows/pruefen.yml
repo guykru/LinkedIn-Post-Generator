@@ -15,6 +15,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Logik und Gestaltung sind in beiden Versionen gleich
+        run: |
+          cmp prototype/logic.js web/lib/post-logic/logik.js || { echo "::error::prototype/logic.js und web/lib/post-logic/logik.js weichen voneinander ab"; exit 1; }
+          cmp prototype/style.css web/app/globals.css || { echo "::error::prototype/style.css und web/app/globals.css weichen voneinander ab"; exit 1; }
       - name: Logik des Prototyps
         run: node --test test/logic.test.js
         working-directory: prototype

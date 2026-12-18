@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { baueIcs, istGuterTag, kalenderWochen, naechsteTermine } from '@/lib/post-logic';
+import { baueIcs, gueltigerTermin, istGuterTag, kalenderWochen, naechsteTermine } from '@/lib/post-logic';
 import { datumText, type EntwurfKurz } from '@/lib/entwurf-kurz';
 import { entwurfGepostet, entwurfPlanen } from '@/app/(app)/aktionen';
 import { Status } from './status';
@@ -23,6 +23,13 @@ export function Kalender({ entwuerfe, heute }: { entwuerfe: EntwurfKurz[]; heute
     setListe((alt) => alt.map((x) => (x.id === d.id ? { ...x, geplant: datum } : x)));
     setHinweis(datum ? `«${titel(d)}» ist für ${datumText(datum)} eingeplant.` : 'Termin entfernt.');
     await entwurfPlanen(d.id, datum);
+  }
+  // Erst beim Verlassen des Felds oder mit Enter planen, sonst plant schon die erste Ziffer des Jahres
+  function planeAusFeld(d: EntwurfKurz, wert: string) {
+    if (!wert) return;
+    const datum = gueltigerTermin(wert, heute);
+    if (datum) void plane(d, datum);
+    else setHinweis('Wähle ein Datum ab heute, höchstens zwei Jahre voraus.');
   }
   async function gepostet(d: EntwurfKurz) {
     setListe((alt) => alt.map((x) => (x.id === d.id ? { ...x, gepostet: true } : x)));
@@ -88,7 +95,7 @@ export function Kalender({ entwuerfe, heute }: { entwuerfe: EntwurfKurz[]; heute
                 <Link className="titel" href={`/entwuerfe/${d.id}`}>{titel(d)}</Link>
                 <span className="row">
                   <button type="button" className="btn outline small" onClick={() => plane(d, frei)}>Auf {datumText(frei)}</button>
-                  <input type="date" aria-label={`Anderes Datum für «${titel(d)}»`} min={heute} onChange={(e) => { if (e.target.value) void plane(d, e.target.value); }} />
+                  <input type="date" aria-label={`Anderes Datum für «${titel(d)}»`} min={heute} onBlur={(e) => planeAusFeld(d, e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') planeAusFeld(d, e.currentTarget.value); }} />
                 </span>
               </li>
             ))}
