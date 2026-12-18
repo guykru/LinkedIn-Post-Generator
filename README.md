@@ -22,12 +22,15 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 ![Bild zum Post im flexunite-Look](docs/images/bild.png)
 
+![SharePoint-App in Teams: Neuer Post mit Tipps und letzten Entwürfen](docs/images/teams-start.png)
+
 ![SharePoint-App: eigener Schlüssel, Daten im OneDrive](docs/images/teams-einstellungen.png)
 
 ## Neuigkeiten
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Neuer Post nutzt breite Bildschirme: rechts Tipps für gute Stichworte und die letzten Entwürfe, Rückfragen nebeneinander. In Teams erscheint das Logo nur noch einmal im Kopf |
 | 18.12.2026 | SharePoint-App für Microsoft Teams: in der linken Leiste anheftbar, eigener Anthropic-Schlüssel pro Person, Daten im eigenen OneDrive, kein Server nötig. Anleitung in [docs/teams.md](docs/teams.md) |
 | 18.12.2026 | Beim Betrieb mit Docker: Gründlichkeit von Claude unter «Einstellungen» wählbar, Standard ist Hoch |
 | 18.12.2026 | Beim Betrieb mit Docker: Firmenprofil und Entwürfe liegen zentral auf dem Server, alle Geräte sehen dieselben Daten |

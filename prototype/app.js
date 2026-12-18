@@ -7,6 +7,7 @@ const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe
 const SERVER = (window.claude && window.claude.einstellungen) || null;
 // Wo die Daten liegen: 'onedrive' (SharePoint-App), 'server' (Docker), sonst Claude oder Browser
 const ORT = (window.claude && window.claude.ort) || (SERVER ? 'server' : null);
+if (ORT === 'onedrive') document.body.classList.add('eingebettet');
 if (SERVER) VIEWS.push(['einstellungen', 'Einstellungen']);
 const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Neu schreiben'];
 
@@ -433,7 +434,7 @@ function viewNeu() {
   if (state.step === 2 && state.fragen.length === 3) {
     return h('div', { class: 'col' }, steps(),
       h('div', null, h('h1', null, 'Drei kurze Rückfragen'), h('p', { class: 'lead' }, 'Antworte so, wie du es einem Kollegen am Kaffeeautomaten erzählen würdest. Du kannst Fragen auch leer lassen.')),
-      state.fragen.map((frage, i) => h('div', { class: 'card' }, area('a' + i, (i + 1) + '. ' + frage, state.antworten[i], 2, (v) => { state.antworten[i] = v; }))),
+      h('div', { class: 'fragen' }, state.fragen.map((frage, i) => h('div', { class: 'card' }, area('a' + i, (i + 1) + '. ' + frage, state.antworten[i], 3, (v) => { state.antworten[i] = v; })))),
       statusBlock(),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: () => writePost(null) }, 'Drei Varianten schreiben'),
@@ -442,6 +443,7 @@ function viewNeu() {
   state.step = 1;
   return h('div', { class: 'col' }, steps(),
     h('div', null, h('h1', null, 'Worüber willst du posten?'), h('p', { class: 'lead' }, 'Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.')),
+    h('div', { class: 'neu' }, h('div', { class: 'neu-haupt' },
     h('div', { class: 'panel' },
       area('stich', 'Deine Stichworte', state.f.stich, 3, (v) => { state.f.stich = v; }, 'z. B. Citrix-Migration am Wochenende, Montag lief alles'),
       h('div', { class: 'trenner' }),
@@ -451,7 +453,23 @@ function viewNeu() {
     statusBlock(),
     h('div', { class: 'row' },
       h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: askQuestions }, 'Weiter zu den Rückfragen'),
-      h('button', { class: 'btn', type: 'button', onclick: () => go('themen') }, 'Keine Idee? Aktuelle Themen ansehen')));
+      h('button', { class: 'btn', type: 'button', onclick: () => go('themen') }, 'Keine Idee? Aktuelle Themen ansehen'))),
+    neuSeite()));
+}
+function neuSeite() {
+  const zuletzt = state.drafts.slice(0, 4);
+  return h('aside', { class: 'neu-seite', 'aria-label': 'Hilfe und letzte Entwürfe' },
+    h('div', { class: 'card' }, h('h2', null, 'Gute Stichworte'),
+      h('ul', { class: 'tipps' },
+        h('li', null, h('strong', null, 'Was ist passiert?'), ' Ein Projekt, ein Fehler, eine Frage vom Kunden.'),
+        h('li', null, h('strong', null, 'Was war überraschend?'), ' Daran bleiben Leser hängen.'),
+        h('li', null, h('strong', null, 'Wem hilft es?'), ' Zum Beispiel IT-Leitern oder Kollegen im Support.')),
+      h('p', { class: 'dim' }, 'Zahlen und Namen gibst du selbst vor. Das Tool soll keine erfinden.')),
+    zuletzt.length ? h('div', { class: 'card' }, h('h2', null, 'Zuletzt geschrieben'),
+      h('ul', { class: 'zuletzt' }, zuletzt.map((d) => h('li', null,
+        h('button', { type: 'button', onclick: () => { state.result = d; state.v = 0; state.step = 3; render(); } },
+          h('span', null, d.titel || 'Ohne Titel'), h('small', null, String(d.erstellt || '').slice(0, 10).split('-').reverse().join('.')))))),
+      h('button', { class: 'linkknopf', type: 'button', onclick: () => go('entwuerfe') }, 'Alle Entwürfe ansehen')) : null);
 }
 function viewResult() {
   const r = state.result; const v = r.varianten[state.v] || r.varianten[0];

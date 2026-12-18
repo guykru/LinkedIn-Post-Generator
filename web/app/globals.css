@@ -33,10 +33,14 @@ p { margin: 0; }
 }
 main { min-width: 0; padding: 44px clamp(20px, 5vw, 64px) 72px; }
 .col { max-width: 720px; display: flex; flex-direction: column; gap: 26px; }
-.col:has(> .result), .col:has(> .grid), .col:has(> form > .grid) { max-width: 1080px; }
+.col:has(> .result), .col:has(> .grid), .col:has(> form > .grid), .col:has(> .fragen) { max-width: 1240px; }
+.col:has(> .neu) { max-width: 1400px; }
 .col > form.col { max-width: none; }
 
 /* ---------- Seitenleiste ---------- */
+/* In Teams und SharePoint stehen Logo und Name schon im Kopf der Umgebung. */
+.eingebettet .brand { display: none; }
+.eingebettet main { padding-top: 32px; }
 .brand { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 0 6px; }
 .appicon { display: block; width: 40px; height: 40px; border-radius: 9px; grid-row: 1 / span 2; }
 .appname { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.2px; line-height: 1.2; }
@@ -140,6 +144,28 @@ select, input[type="text"], input[type="email"], input[type="password"], input[t
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 0 0 8px; }
 td { padding: 9px 12px 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+
+/* ---------- Neuer Post: Eingabe links, Hilfe rechts ---------- */
+.neu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+.neu-haupt { display: flex; flex-direction: column; gap: 26px; min-width: 0; max-width: 960px; }
+.neu-seite { display: none; flex-direction: column; gap: 14px; position: sticky; top: 24px; }
+.neu-seite .card { background: transparent; }
+.tipps { list-style: none; padding: 0 !important; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--muted); }
+.tipps li { padding-left: 18px; position: relative; }
+.tipps li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; background: var(--green); }
+.tipps strong { color: var(--text); font-weight: 600; }
+.zuletzt { list-style: none; padding: 0 !important; display: flex; flex-direction: column; }
+.zuletzt button { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font-size: 14px; font-weight: 600; color: var(--text); }
+.zuletzt li:first-child button { border-top: 0; }
+.zuletzt button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zuletzt button small { flex: none; color: var(--dim); font-weight: 500; font-size: 12.5px; }
+.zuletzt button:hover span { color: var(--green); }
+.fragen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 720px; }
+@media (min-width: 1180px) {
+  .neu { grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); gap: 40px; }
+  .neu-seite { display: flex; }
+  .fragen { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+}
 
 /* ---------- Meldungen ---------- */
 .notice { padding: 12px 14px; border: 1px solid #6b5a1c; background: #17130a; border-radius: var(--radius); color: #f2e3b0; font-size: 14px; }
