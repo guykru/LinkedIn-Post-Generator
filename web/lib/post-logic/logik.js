@@ -105,10 +105,18 @@ const EMOJI_TEXT = {
 
 const begriffe = (text) => String(text ?? '').split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
 
-// Welche gesperrten Wörter trotz Auftrag im Text stehen
+// Welche gesperrten Wörter trotz Auftrag im Text stehen. Ein Wort zählt am Wortanfang und mit höchstens zwei
+// Buchstaben Endung («Synergien», «Arten»), aber nicht als Teil eines anderen Worts: «Art» meldet «Artikel» nicht.
+const alsMuster = (b) => b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function findeVerbotene(text, verboten) {
-  const t = String(text ?? '').toLowerCase();
-  return begriffe(verboten).filter((b) => t.includes(b.toLowerCase()));
+  const t = String(text ?? '');
+  return begriffe(verboten).filter((b) => new RegExp(`(?<![\\p{L}\\p{N}])${alsMuster(b)}\\p{L}{0,2}(?![\\p{L}\\p{N}])`, 'iu').test(t));
+}
+
+// Heutiges Datum als JJJJ-MM-TT in der Ortszeit des Geräts. toISOString() gäbe die Weltzeit,
+// dann zeigte der Kalender in der Schweiz bis 1 Uhr (im Sommer 2 Uhr) noch den Vortag.
+export function lokalerTag(datum = new Date()) {
+  return datum.getFullYear() + '-' + String(datum.getMonth() + 1).padStart(2, '0') + '-' + String(datum.getDate()).padStart(2, '0');
 }
 
 function spracheZeile(e) {

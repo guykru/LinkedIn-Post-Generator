@@ -5,12 +5,11 @@ import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { ENTWUERFE, bereinigt, pruefungFuer } from './daten.js';
-import { KI_INTERN, MODELLE, kiVorgaben, kostenUsd, monatVon, monatsstand } from './verbrauch.js';
+import { KI_INTERN, kiVorgaben, kiWertGueltig, modellListe, monatVon, monatsstand } from './verbrauch.js';
+import { frageClaude } from '../prototype/claude-auftrag.js';
 import { PIN_FORM } from './pin.js';
 
 const MAX_BODY = 100_000;
-const MAX_FORTSETZUNGEN = 5;
-const EFFORT = { quick: 'low', default: 'medium', complex: 'high' };
 const JS = 'text/javascript; charset=utf-8';
 const SEITE = new URL('../prototype/', import.meta.url);
 const DATEIEN = {
@@ -33,60 +32,12 @@ class Meldung extends Error {
 
 function uebersetze(e) {
   if (e instanceof Meldung) return e;
+  if (e && (e.code === 'abgelehnt' || e.code === 'zu_lang')) return new Meldung(e.code, e.message);
   if (e instanceof Anthropic.AuthenticationError) return new Meldung('schluessel_ungueltig', 'Der Anthropic-API-Schlüssel ist ungültig. Hinterlege in den Einstellungen einen gültigen.', 400);
   if (e instanceof Anthropic.RateLimitError) return new Meldung('api_limit', 'Das Limit der Anthropic-Schnittstelle ist erreicht. Versuche es in ein paar Minuten noch einmal.');
   if (e instanceof Anthropic.APIError && e.status === 402) return new Meldung('guthaben', 'Das Anthropic-Konto hat kein Guthaben mehr. Lade es in der Anthropic Console unter Billing auf.');
   if (e instanceof Anthropic.APIConnectionError) return new Meldung('keine_verbindung', 'Der Server erreicht Anthropic gerade nicht. Prüfe die Internetverbindung.');
   return new Meldung('api_fehler', 'Claude hat gerade einen Fehler gemeldet. Versuche es noch einmal.');
-}
-
-// Nur der Text nach dem letzten Werkzeugschritt zählt, davor stehen höchstens Zwischenbemerkungen.
-function antwortText(content) {
-  const letzter = content.findLastIndex((b) => b.type === 'server_tool_use' || b.type.endsWith('_tool_result'));
-  return content.slice(letzter + 1).filter((b) => b.type === 'text').map((b) => b.text).join('');
-}
-
-// Liefert den Text und füllt verbrauch mit den Tokens, auch bei einem Fehler oder Abbruch mittendrin.
-async function frageClaude(client, { prompt, webSearch, modelTier }, modell, onDelta, signal, verbrauch) {
-  const params = {
-    model: modell, max_tokens: 32000,
-    output_config: { effort: EFFORT[modelTier] || 'medium' },
-    messages: [{ role: 'user', content: prompt }],
-  };
-  if (MODELLE[modell].ausweich) Object.assign(params, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
-  if (webSearch) params.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8 }];
-  const alles = [];
-  const bucheTokens = (u) => {
-    verbrauch.eingabe += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
-    verbrauch.ausgabe += u.output_tokens || 0;
-  };
-  for (let i = 0; i <= MAX_FORTSETZUNGEN; i++) {
-    const stream = client.beta.messages.stream(params, { signal });
-    let geschrieben = 0;
-    stream.on('text', (t) => { geschrieben += t.length; onDelta(t); });
-    let antwort;
-    try {
-      antwort = await stream.finalMessage();
-    } catch (e) {
-      // Auch ein abgebrochener Aufruf kostet bei Anthropic. Gebucht wird der letzte gemeldete Stand,
-      // fehlt er, eine Schätzung aus der Länge von Auftrag und bisheriger Antwort (rund 4 Zeichen je Token).
-      const u = stream.currentMessage?.usage;
-      if (u) bucheTokens(u);
-      else bucheTokens({ input_tokens: Math.ceil(JSON.stringify(params.messages).length / 4), output_tokens: Math.ceil(geschrieben / 4) });
-      throw e;
-    }
-    bucheTokens(antwort.usage || {});
-    alles.push(...antwort.content);
-    if (antwort.stop_reason === 'pause_turn') {
-      params.messages = [...params.messages, { role: 'assistant', content: antwort.content }];
-      if (antwort.container) params.container = antwort.container.id;
-      continue;
-    }
-    if (antwort.stop_reason === 'refusal') throw new Meldung('abgelehnt', 'Claude möchte dazu nichts schreiben. Formuliere die Stichworte anders.');
-    if (antwort.stop_reason === 'max_tokens') throw new Meldung('zu_lang', 'Die Antwort wurde zu lang und ist unvollständig. Versuche es noch einmal.');
-    return antwortText(alles);
-  }
-  throw new Meldung('zu_lang', 'Die Suche hat zu lange gedauert. Versuche es noch einmal.');
 }
 
 async function lies(req) {
@@ -141,7 +92,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     res.writeHead(200, { ...KOPF, 'content-type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
     try {
-      sende({ text: await frageClaude(aktuell, body, modell, (delta) => sende({ delta }), abbruch.signal, verbrauch) });
+      sende({ text: await frageClaude((p, o) => aktuell.beta.messages.stream(p, o), body, (delta) => sende({ delta }), abbruch.signal, { modell, verbrauch }) });
     } catch (e) {
       if (abbruch.signal.aborted) return;
       const m = uebersetze(e);
@@ -159,12 +110,13 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
       if (!lokal) throw new Meldung('nur_lokal', 'Modell und Monatslimit lassen sich nur direkt auf dem Rechner ändern, auf dem die App läuft.', 403);
       const w = await liesJson(req);
       if (!daten) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
-      if (!w || !Object.hasOwn(MODELLE, w.modell) || typeof w.monatslimit !== 'number' || !(w.monatslimit >= 0 && w.monatslimit <= 100000)) throw new Meldung('ungueltig', 'Wähle ein Modell aus der Liste und ein Monatslimit zwischen 0 und 100000 US-Dollar. 0 heisst: kein Limit.', 400);
-      daten.setze(KI_INTERN, { modell: w.modell, monatslimit: Math.round(w.monatslimit * 100) / 100 });
+      const gueltig = kiWertGueltig(w);
+      if (!gueltig) throw new Meldung('ungueltig', 'Wähle ein Modell aus der Liste und ein Monatslimit zwischen 0 und 100000 US-Dollar. 0 heisst: kein Limit.', 400);
+      daten.setze(KI_INTERN, gueltig);
     } else if (req.method !== 'GET') throw new Meldung('methode', 'Nicht erlaubt.', 405);
     const monat = monatVon(jetzt());
     antworte(res, { monat, ...monatsstand(daten ? daten.verbrauch(monat) : []), ...kiEinstellung(), aenderbar: lokal,
-      modelle: Object.entries(MODELLE).map(([id, m]) => ({ id, name: m.name, hinweis: m.hinweis, eingabe: m.eingabe, ausgabe: m.ausgabe })) });
+      modelle: modellListe() });
   }
   const pinZeichen = (req) => (/(?:^|;\s*)lpg_pin=([^;]+)/.exec(req.headers.cookie || '') || [])[1] || '';
   // Aus dem Netz geht ohne festgelegte PIN nichts, sonst könnte jedes Gerät im Netz den Schlüssel nutzen

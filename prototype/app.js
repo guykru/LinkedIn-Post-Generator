@@ -56,7 +56,7 @@ const local = {
   get(key, fallback) { try { const v = localStorage.getItem('lpg.' + key); return v ? JSON.parse(v) : fallback; } catch { return fallback; } },
   set(key, value) { try { localStorage.setItem('lpg.' + key, JSON.stringify(value)); } catch { /* Speicher nicht verfügbar */ } },
 };
-function today() { return new Date().toISOString().slice(0, 10); }
+function today() { return L.lokalerTag(); }
 function fail(e) {
   const code = e && e.code;
   if (code === 'not_granted') return 'Claude ist für diese Seite nicht freigegeben. Erlaube den Zugriff, wenn die Seite danach fragt, und versuche es noch einmal.';

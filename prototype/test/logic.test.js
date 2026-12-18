@@ -275,6 +275,13 @@ test('findeVerbotene meldet gesperrte Wörter im Text, ohne Gross- und Kleinschr
   assert.deepEqual(L.findeVerbotene('Alles gut.', ''), []);
 });
 
+test('findeVerbotene erkennt Wörter nur am Wortanfang und mit kurzer Endung, nicht als Teil eines anderen Worts', () => {
+  assert.deepEqual(L.findeVerbotene('Ein Artikel zur Lage, ganz ohne Kunst.', 'Art, Kunststoff'), []);
+  assert.deepEqual(L.findeVerbotene('Neue Arten von Angriffen', 'Art'), ['Art']);
+  assert.deepEqual(L.findeVerbotene('Das ist next level und ein Synergie-Effekt.', 'Next Level, Synergie'), ['Next Level', 'Synergie']);
+  assert.deepEqual(L.findeVerbotene('Kosten (ca.) sinken', 'ca.)'), ['ca.)']);
+});
+
 // ---------- Bildvorlage ----------
 test('Bildvorlage: nur gültige Farben, Positionen und Schriften, sonst die flexunite-Vorgabe', () => {
   const v = L.VORGABE_EINSTELLUNGEN;
@@ -564,4 +571,10 @@ test('ein Termin gilt erst als vollständiges Datum ab heute, nicht während das
   assert.equal(L.gueltigerTermin('', '2026-12-18'), null);
   assert.equal(L.gueltigerTermin('20261-12-20', '2026-12-18'), null);
   assert.equal(L.gueltigerTermin('2030-01-01', '2026-12-18'), null, 'mehr als zwei Jahre voraus ist ein Tippfehler');
+});
+
+test('lokalerTag nimmt das Datum der Ortszeit, nicht der Weltzeit', () => {
+  const d = new Date(2027, 0, 1, 0, 30); // 1.1.2027, 0:30 Ortszeit
+  assert.equal(L.lokalerTag(d), '2027-01-01');
+  assert.equal(L.lokalerTag(new Date(2026, 11, 9, 23, 59)), '2026-12-09');
 });

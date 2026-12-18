@@ -89,7 +89,7 @@ function abbrechenderClient(stand) {
       on(name, fn) { if (name === 'text') onText = fn; return this; }, abort() {},
       get currentMessage() { return stand ? { usage: stand } : undefined; },
       finalMessage() {
-        onText('Erster Satz. ');
+        onText('x'.repeat(2000));
         return new Promise((_, nein) => signal.addEventListener('abort', () => nein(Object.assign(new Error('abgebrochen'), { name: 'APIUserAbortError' }))));
       },
     };
@@ -104,10 +104,11 @@ async function abbrechen(base) {
   await new Promise((ok) => setTimeout(ok, 100));
 }
 
-test('ein abgebrochener Aufruf wird mit dem bis dahin gemeldeten Verbrauch gebucht', () => mitApp({ client: abbrechenderClient({ input_tokens: 1000, output_tokens: 300 }) }, async ([a]) => {
+// Wie die echte Schnittstelle: Die Ausgabe-Tokens stehen erst am Ende der Antwort im gemeldeten Stand, beim Abbruch also fast 0.
+test('ein abgebrochener Aufruf bucht die gemeldete Eingabe und die bereits geschriebene Ausgabe', () => mitApp({ client: abbrechenderClient({ input_tokens: 1000, output_tokens: 1 }) }, async ([a]) => {
   await abbrechen(a);
   const v = await verbrauch(a);
-  assert.deepEqual([v.aufrufe, v.eingabe, v.ausgabe], [1, 1000, 300]);
+  assert.deepEqual([v.aufrufe, v.eingabe, v.ausgabe], [1, 1000, 500]);
 }));
 
 test('fehlt jede Meldung zum Verbrauch, wird ein abgebrochener Aufruf geschätzt und trotzdem gebucht', () => mitApp({ client: abbrechenderClient(null) }, async ([a]) => {

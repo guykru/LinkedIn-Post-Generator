@@ -20,7 +20,7 @@ jobs:
           cmp prototype/logic.js web/lib/post-logic/logik.js || { echo "::error::prototype/logic.js und web/lib/post-logic/logik.js weichen voneinander ab"; exit 1; }
           cmp prototype/style.css web/app/globals.css || { echo "::error::prototype/style.css und web/app/globals.css weichen voneinander ab"; exit 1; }
       - name: Logik des Prototyps
-        run: node --test test/logic.test.js
+        run: node --test test/*.test.js
         working-directory: prototype
       - name: Server für den Docker-Betrieb
         run: npm ci && npm test
