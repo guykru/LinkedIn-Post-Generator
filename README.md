@@ -29,7 +29,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
-- **Web-App für die Firma (im Bau):** Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen.
+- **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
@@ -49,6 +49,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Web-App hat jetzt alle Funktionen der Docker-Version: Hook-Check mit Noten, Karussell-PDF, Posts aus Ticket oder Notiz, Posts für Anfragen mit Angeboten und Kontaktweg, Serien, Redaktionskalender mit Outlook-Erinnerungen, Kommentar-Helfer und Lernkurve. Bildvorlage, Serien und Angebote legt der Verwalter pro Firma fest |
 | 18.12.2026 | Aktuelle Themen mit Suchgebiet: alles durchsuchen wie bisher oder gezielt nach Sicherheit, Microsoft 365, Citrix, Cloud, Netzwerk, KI oder einem eigenen Begriff |
 | 18.12.2026 | Web-App: Schreibvorgaben pro Firma (Ton, Länge, Sprache, Anrede, Emojis, Hashtags, Schlusszeile, verbotene Wörter), Knopf «In LinkedIn öffnen» und die Prüfung «Klingt das nach KI?». Die Web-App nutzt jetzt dieselbe Logik wie die Docker-Version |
 | 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Gezeigt werden nur Einstiege, die besser sind als der jetzige. Nach «Übernehmen» steht die neue Note oben, und eine neue Prüfung misst mit demselben Massstab |
@@ -76,7 +77,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut und getestet, liegt in `web/`, Hosting steht noch aus. Hook-Check, Karussell, Anfragen-Posts, Kalender, Kommentar-Helfer und Lernkurve gibt es bisher nur in der Docker-Version |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut und getestet, liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
 | 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | geplant |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
@@ -129,12 +130,21 @@ Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 
 ![Web-App: drei Varianten mit Vorschau, Bild zum Post und Prüfliste](docs/images/web-varianten.png)
 
+![Web-App: Hook-Check mit Note und besserem Einstieg](docs/images/web-hook.png)
+
+![Web-App: Redaktionskalender mit geplanten Entwürfen](docs/images/web-kalender.png)
+
+![Web-App: Kommentar-Helfer mit Antworten und Direktnachricht](docs/images/web-kommentare.png)
+
+![Web-App: Meine Entwürfe mit Lernkurve und Ergebnissen](docs/images/web-entwuerfe.png)
+
 ![Web-App: Einstellungen für Verwalter mit KI-Schlüssel, Monatslimit, Verbrauch und Einladungen](docs/images/web-einstellungen.png)
 
 <img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
 
 - **Ein KI-Schlüssel pro Firma:** Der Verwalter hinterlegt ihn einmal. Er wird mit AES-256-GCM verschlüsselt gespeichert, verlässt den Server nie und wird nie wieder angezeigt.
 - **Monatslimit pro Person:** Vorgabe 30 Posts. Rückfragen, bis zu fünf Überarbeitungen je Entwurf und die Themensuche zählen nicht.
+- **Planen und lernen:** Termine, «gepostet» und die Ergebnisse speichert jede Person für ihre eigenen Entwürfe. Serie, Angebot und Herkunft eines Entwurfs kann niemand nachträglich ändern.
 - **Getrennte Daten:** Zugriffsregeln in der Datenbank sorgen dafür, dass niemand Entwürfe anderer Personen oder Daten anderer Firmen sieht.
 - **Aktualisierung über Git:** Ein Push auf `main` lässt alle Tests laufen und liefert danach neu aus.
 
