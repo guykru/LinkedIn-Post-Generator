@@ -4,7 +4,7 @@ WORKDIR /app/server
 COPY server/package.json server/package-lock.json ./
 RUN npm ci --omit=dev --no-fund --no-audit
 COPY server/*.js ./
-COPY prototype/index.html prototype/app.js prototype/logic.js prototype/style.css prototype/claude-auftrag.js ../prototype/
+COPY prototype/index.html prototype/app.js prototype/logic.js prototype/style.css prototype/claude-auftrag.js prototype/pfade.js ../prototype/
 RUN mkdir /data && chown node:node /data && chmod 700 /data
 VOLUME /data
 USER node

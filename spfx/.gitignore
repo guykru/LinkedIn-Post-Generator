@@ -36,3 +36,6 @@ obj
 
 # Styles Generated Code
 *.scss.ts
+
+# Aus prototype/ kopiert, siehe scripts/kopiere-oberflaeche.mjs
+src/oberflaeche

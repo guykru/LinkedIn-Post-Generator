@@ -1,0 +1,63 @@
+// Speicher im App-Ordner des OneDrive der angemeldeten Person (Microsoft Graph, Recht Files.ReadWrite.AppFolder).
+// Gleiche Form wie der Speicher in Claude und auf dem Server, damit app.js alle gleich benutzen kann.
+import { ENTWUERFE, pruefungFuer } from '../oberflaeche/pfade.js';
+
+const fehler = (code, message) => Object.assign(new Error(message), { code });
+const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugriff die Berechtigung Files.ReadWrite.AppFolder bestätigen.';
+
+// graph: { get(url), put(url, body), delete(url) }, Fehler tragen statusCode
+export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator' } = {}) {
+  const url = (name, rest = 'content') => `/me/drive/special/approot:/${encodeURIComponent(ordner)}/${name.split('/').map(encodeURIComponent).join('/')}:/${rest}`;
+  const dateiname = (pfad) => pfad.startsWith(ENTWUERFE + '/') ? 'entwuerfe/' + pfad.slice(ENTWUERFE.length + 1) + '.json' : pfad.replaceAll('/', '~') + '.json';
+
+  async function rufe(fn, { fehltErlaubt = false } = {}) {
+    try { return await fn(); } catch (e) {
+      const status = e && e.statusCode;
+      if (status === 404 && fehltErlaubt) return null;
+      if (status === 401 || status === 403) throw fehler('keine_freigabe', FREIGABE);
+      throw fehler('keine_verbindung', 'OneDrive ist gerade nicht erreichbar. Versuche es noch einmal.');
+    }
+  }
+  const lies = (name) => rufe(() => graph.get(url(name)), { fehltErlaubt: true });
+  const schreibe = (name, wert) => rufe(() => graph.put(url(name), JSON.stringify(wert)));
+  const loesche = (name) => rufe(() => graph.delete(url(name)), { fehltErlaubt: true });
+
+  const db = {
+    doc(pfad) {
+      const pruefe = pruefungFuer(pfad);
+      return {
+        async get() {
+          if (!pruefe) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
+          const wert = await lies(dateiname(pfad));
+          return { exists: wert !== null, data: () => wert };
+        },
+        async set(wert) {
+          if (!pruefe || !pruefe(wert)) throw fehler('ungueltig', 'Diese Daten lassen sich so nicht speichern.');
+          await schreibe(dateiname(pfad), wert);
+        },
+        async delete() {
+          if (!pruefe) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
+          await loesche(dateiname(pfad));
+        },
+      };
+    },
+    collection(pfad) {
+      return {
+        async get() {
+          if (pfad !== ENTWUERFE) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
+          const liste = await rufe(() => graph.get(url('entwuerfe', 'children')), { fehltErlaubt: true });
+          const namen = ((liste && liste.value) || []).map((k) => k.name).filter((n) => /^[\w-]{1,40}\.json$/.test(n));
+          const werte = await Promise.all(namen.map((n) => lies('entwuerfe/' + n)));
+          return { docs: werte.filter((w) => w !== null).map((w) => ({ data: () => w })) };
+        },
+      };
+    },
+  };
+
+  const schluessel = {
+    async lies() { const o = await lies('schluessel.json'); return (o && typeof o.schluessel === 'string') ? o.schluessel : null; },
+    setze: (wert) => schreibe('schluessel.json', { schluessel: wert }),
+    loesche: () => loesche('schluessel.json'),
+  };
+  return { db, schluessel };
+}
