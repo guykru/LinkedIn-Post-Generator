@@ -24,7 +24,7 @@ const state = {
   schluessel: null,
   gruendlichkeit: L.GRUENDLICHKEIT[0],
   version: null,
-  verbrauch: null, pin: null, gesperrt: false, sicherung: null,
+  verbrauch: null, pin: null, gesperrt: false, sicherung: null, unlesbar: 0,
 };
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
@@ -135,6 +135,7 @@ async function ladeVomServer() {
   }
   if (!dirty.profil) state.profil = profil;
   if (!dirty.stil) state.stil = stil;
+  state.unlesbar = d.uebersprungen || 0;
   state.drafts = L.offenesErgebnisAbgleichen(d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt))), state.result);
   local.set('drafts', state.drafts.slice(0, 50));
 }
@@ -787,6 +788,7 @@ function viewEntwuerfe() {
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, ORT === 'server' ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
     state.drafts.length ? lernKarte() : null,
+    state.unlesbar ? h('p', { class: 'notice' }, (state.unlesbar === 1 ? 'Ein Entwurf liess' : state.unlesbar + ' Entwürfe liessen') + ' sich im OneDrive nicht lesen und fehlt in der Liste. Versuche es später noch einmal. Bleibt es so, ist die Datei im App-Ordner beschädigt.') : null,
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
       h('div', { class: 'rubrik' }, [String(d.erstellt || '').slice(0, 10), d.ton, d.serie ? d.serie.name + ' ' + d.serie.nr : null, d.gepostet ? 'gepostet' : d.geplant ? 'geplant für ' + datumText(d.geplant) : null].filter(Boolean).join(', ')),
@@ -1031,7 +1033,7 @@ function kostenKarte() {
     v.aenderbar ? [
       h('div', { class: 'field', style: 'max-width: 260px' }, h('label', { for: 'limit' }, 'Monatslimit in US-Dollar'),
         h('input', { type: 'number', id: 'limit', min: '0', max: '100000', step: '1', value: String(v.monatslimit || ''), placeholder: 'kein Limit', onkeydown: (e) => { if (e.key === 'Enter') saveKi(); } })),
-      h('p', { class: 'dim' }, 'Ist das Limit erreicht, schreibt die App bis zum Monatsende keine Posts mehr. Wer nie eines festgelegt hat, hat 20 US-Dollar. Leer oder 0 heisst: kein Limit.'),
+      h('p', { class: 'dim' }, 'Ist das Limit erreicht, schreibt die App bis zum Monatsende keine Posts mehr. Wer nie eines festgelegt hat, hat 20 US-Dollar. Leer oder 0 heisst: kein Limit.' + (ORT === 'onedrive' ? ' Gilt nur für dich und nur in dieser App. Die Ausgabengrenze in der Anthropic Console wirkt zusätzlich.' : '')),
       h('button', { class: 'btn small', type: 'button', style: 'align-self: flex-start', disabled: !!busy, onclick: () => saveKi() }, 'Limit speichern'),
     ] : h('p', { class: 'dim' }, 'Modell und Limit lassen sich nur auf dem Rechner ändern, auf dem die App läuft: http://localhost:8091/#einstellungen.'));
 }
@@ -1092,7 +1094,8 @@ function viewEinstellungen() {
       s.aenderbar ? [
         h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
           h('input', { type: 'password', id: 'schluessel', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') saveSchluessel(); } })),
-        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ORT === 'onedrive' ? ' an. Er wird in deinem OneDrive gespeichert und danach nirgends mehr angezeigt. Die Kosten laufen über dein Anthropic-Konto.' : ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
+        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ORT === 'onedrive' ? ' an. Die Kosten laufen über dein Anthropic-Konto.' : ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
+        ORT === 'onedrive' ? h('p', { class: 'notice' }, 'Wichtig: Der Schlüssel liegt unverschlüsselt als Datei in deinem OneDrive (App-Ordner). Wer Zugriff auf dein OneDrive hat, kann ihn lesen und auf deine Kosten nutzen. Lege darum für diese App einen eigenen Schlüssel an und setze in der Anthropic Console eine tiefe Ausgabengrenze.') : null,
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
@@ -1131,7 +1134,7 @@ function start(saved) {
   render();
   initStore();
   if (SERVER) {
-    // Die SharePoint-App kennt weder Version, Verbrauch noch PIN. Im OneDrive kostet jedes Auffrischen viele Anfragen, darum dort nicht bei jedem Fokuswechsel.
+    // Die SharePoint-App kennt weder Version noch PIN. Im OneDrive kostet jedes Auffrischen viele Anfragen, darum dort nicht bei jedem Fokuswechsel.
     ladeEinstellungen();
     if (SERVER.version) ladeVersion();
     if (SERVER.verbrauch) ladeVerbrauch();

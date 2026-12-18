@@ -6,7 +6,8 @@ Der LinkedIn Post Generator läuft als SharePoint-App (SharePoint Framework) und
 
 - **Oberfläche:** dieselbe wie im Prototyp und in der Docker-Version (`prototype/`), beim Bauen in das Paket kopiert.
 - **Claude:** wird direkt aus Teams mit dem **eigenen Anthropic-Schlüssel der Person** aufgerufen. Die Kosten laufen über ihr Anthropic-Konto.
-- **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit und Entwürfe liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Sie bleiben bei jedem Update erhalten.
+- **Kosten:** Jeder Aufruf wird mit Modell und Tokens im OneDrive gezählt (`verbrauch.json`). Unter **Einstellungen → Modell und Kosten** stehen die geschätzten Kosten des Monats, das Modell und ein Monatslimit (Standard 20 US-Dollar). Ist es erreicht, ruft die App Claude bis Monatsende nicht mehr auf. Das Limit gilt nur in dieser App. Die Ausgabengrenze in der Anthropic Console wirkt zusätzlich und ist die sichere Grenze.
+- **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit, Modell und Limit, Verbrauch und Entwürfe liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Sie bleiben bei jedem Update erhalten.
 - **Rechte:** Die App fragt nur `Files.ReadWrite.AppFolder` an, also Zugriff auf einen App-Ordner, nicht auf die übrigen Dateien. Achtung: Alle SharePoint-Apps (SPFx) eines Mandanten teilen sich diesen App-Ordner und die Berechtigung. Eine andere SPFx-App im selben Mandanten könnte die Dateien darin also auch lesen.
 
 ## Paket bauen
@@ -38,7 +39,9 @@ Neues `.sppkg` im App-Katalog hochladen und die bestehende Version ersetzen. Die
 
 ## Erster Start
 
-Unter **Einstellungen** den eigenen Anthropic-API-Schlüssel eintragen ([Anthropic Console](https://platform.claude.com)). Die App prüft ihn und speichert ihn im eigenen OneDrive. Er wird danach nirgends mehr angezeigt.
+1. In der [Anthropic Console](https://platform.claude.com) einen **eigenen Schlüssel nur für diese App** anlegen und für ihn (bzw. den Workspace) eine **tiefe Ausgabengrenze** setzen, zum Beispiel 20 US-Dollar im Monat.
+2. Unter **Einstellungen** den Schlüssel eintragen. Die App prüft ihn und speichert ihn **unverschlüsselt** im eigenen OneDrive (siehe unten). Sie zeigt ihn danach nicht mehr an.
+3. Unter **Modell und Kosten** Modell und Monatslimit prüfen.
 
 ## Datenschutz und Nutzung
 

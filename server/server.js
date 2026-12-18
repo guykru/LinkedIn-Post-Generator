@@ -126,7 +126,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     let kopf = {};
     if (req.method === 'POST') {
       const erg = pin.anmelden((await liesJson(req))?.pin, req.socket.remoteAddress || '');
-      if (erg.gesperrt) throw new Meldung('pin_pause', 'Zu viele falsche Versuche. Warte 15 Minuten und versuche es dann noch einmal.', 429);
+      if (erg.gesperrt) throw new Meldung('pin_pause', 'Zu viele falsche Versuche. Die Anmeldung ist eine Weile gesperrt (zuerst 15 Minuten, bei vielen Fehlversuchen im ganzen Netz bis zu einer Stunde). Versuche es dann noch einmal.', 429);
       if (!erg.zeichen) throw new Meldung('pin_falsch', 'Diese PIN stimmt nicht.', 403);
       kopf = { 'set-cookie': `lpg_pin=${erg.zeichen}; Max-Age=${Math.floor(pin.dauer / 1000)}; Path=/; HttpOnly; SameSite=Strict` };
       return antworte(res, { gesetzt: true, angemeldet: true, aenderbar: lokal }, kopf);

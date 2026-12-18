@@ -6,6 +6,10 @@ import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 const GUELTIG = 30 * 86_400_000;
 const PAUSE = 15 * 60_000;
 const VERSUCHE = 5;
+// Für alle Geräte zusammen. Hinter Docker Desktop sehen oft alle Geräte gleich aus, dann greift sonst nur die Sperre pro Gerät
+// nicht richtig, und eine richtige Anmeldung löschte auch die Fehlversuche der anderen.
+const GESAMT = 30;
+const STUNDE = 3_600_000;
 export const PIN_FORM = /^\d{4,12}$/;
 
 const gleich = (a, b) => a.length === b.length && timingSafeEqual(a, b);
@@ -29,6 +33,8 @@ export async function oeffnePin({ datei, jetzt = Date.now, log = console.error }
   }
   // Fehlversuche je Gerät: { fehler: [Zeitpunkte], sperren: Anzahl bisheriger Sperren, bis: Ende der laufenden Sperre }
   let geraete = new Map();
+  // Zeitpunkte aller Fehlversuche der letzten Stunde, über alle Geräte. Eine richtige Anmeldung setzt sie nicht zurück.
+  let alleFehler = [];
 
   const hash = (pin, salz) => scryptSync(pin, Buffer.from(salz, 'hex'), 32);
   const unterschrift = (ablauf) => createHmac('sha256', Buffer.from(stand.geheimnis, 'hex')).update(String(ablauf)).digest('hex');
@@ -43,11 +49,11 @@ export async function oeffnePin({ datei, jetzt = Date.now, log = console.error }
       const salz = randomBytes(16).toString('hex');
       stand = { salz, hash: hash(pin, salz).toString('hex'), geheimnis: randomBytes(32).toString('hex') };
       defekt = false;
-      geraete = new Map();
+      geraete = new Map(); alleFehler = [];
       await writeFile(datei + '.neu', JSON.stringify(stand), { mode: 0o600 });
       await rename(datei + '.neu', datei);
     },
-    async entferne() { stand = null; defekt = false; geraete = new Map(); await rm(datei, { force: true }); },
+    async entferne() { stand = null; defekt = false; geraete = new Map(); alleFehler = []; await rm(datei, { force: true }); },
     // Liefert { zeichen } bei Erfolg, sonst { gesperrt }: true heisst, für dieses Gerät läuft gerade eine Pause.
     // Jede weitere Sperre desselben Geräts dauert doppelt so lang, damit sich eine PIN nicht durchprobieren lässt.
     anmelden(pin, geraet = '') {
@@ -56,10 +62,11 @@ export async function oeffnePin({ datei, jetzt = Date.now, log = console.error }
       if (!stand) return { gesperrt: defekt };
       const g = geraete.get(geraet) || { fehler: [], sperren: 0, bis: 0 };
       geraete.set(geraet, g);
-      if (g.bis > t) return { gesperrt: true };
+      alleFehler = alleFehler.filter((z) => t - z < STUNDE);
+      if (g.bis > t || alleFehler.length >= GESAMT) return { gesperrt: true };
       g.fehler = g.fehler.filter((z) => t - z < PAUSE);
       if (typeof pin !== 'string' || !gleich(hash(pin, stand.salz), Buffer.from(stand.hash, 'hex'))) {
-        g.fehler.push(t);
+        g.fehler.push(t); alleFehler.push(t);
         if (g.fehler.length >= VERSUCHE) { g.bis = t + Math.min(LAENGSTE_PAUSE, PAUSE * 2 ** g.sperren); g.sperren++; g.fehler = []; }
         return { gesperrt: false };
       }

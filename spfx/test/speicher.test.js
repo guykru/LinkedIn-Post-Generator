@@ -3,21 +3,33 @@ import assert from 'node:assert/strict';
 import { oeffneSpeicher } from '../src/m365/speicher.js';
 
 // Ersatz für Microsoft Graph: Dateien im App-Ordner als Map
-function fakeGraph({ status = null } = {}) {
+function fakeGraph({ status = null, seite = 0 } = {}) {
   const dateien = new Map();
+  let laufend = 0; const stat = { hoechstens: 0 };
   const fehler = (statusCode) => Object.assign(new Error('Graph ' + statusCode), { statusCode });
   const name = (url) => decodeURIComponent(url.match(/approot:\/(.+?):\//)[1]);
+  // Wie Graph: Listen kommen seitenweise mit @odata.nextLink, wenn seite gesetzt ist
+  const liste = (ordner, ab) => {
+    const kinder = [...dateien.keys()].filter((k) => k.startsWith(ordner) && !k.slice(ordner.length).includes('/'));
+    if (!kinder.length) throw fehler(404);
+    const bis = seite ? ab + seite : kinder.length;
+    const antwort = { value: kinder.slice(ab, bis).map((k) => ({ name: k.slice(ordner.length) })) };
+    if (bis < kinder.length) antwort['@odata.nextLink'] = 'https://graph.microsoft.com/v1.0/naechste?ordner=' + encodeURIComponent(ordner) + '&ab=' + bis;
+    return antwort;
+  };
   return {
-    dateien,
+    dateien, stat,
     async get(url) {
       if (status) throw fehler(status);
-      if (url.endsWith(':/children')) {
-        const ordner = name(url) + '/';
-        const kinder = [...dateien.keys()].filter((k) => k.startsWith(ordner) && !k.slice(ordner.length).includes('/'));
-        if (!kinder.length) throw fehler(404);
-        return { value: kinder.map((k) => ({ name: k.slice(ordner.length) })) };
+      if (url.startsWith('https://graph.microsoft.com/v1.0/naechste?')) {
+        const q = new URL(url).searchParams;
+        return liste(q.get('ordner'), Number(q.get('ab')));
       }
+      if (url.endsWith(':/children')) return liste(name(url) + '/', 0);
       if (!dateien.has(name(url))) throw fehler(404);
+      laufend++; stat.hoechstens = Math.max(stat.hoechstens, laufend);
+      await new Promise((ok) => setTimeout(ok, 1));
+      laufend--;
       return JSON.parse(dateien.get(name(url)));
     },
     async put(url, body) { if (status) throw fehler(status); dateien.set(name(url), body); },
@@ -85,4 +97,42 @@ test('schluessel: lies ohne Datei ergibt null, setze und loesche', async () => {
   await schluessel.loesche();
   assert.equal(await schluessel.lies(), null);
   await schluessel.loesche();
+});
+
+test('collection entwuerfe lädt alle Seiten der Liste, nicht nur die erste', async () => {
+  const graph = fakeGraph({ seite: 3 });
+  const { db } = oeffneSpeicher(graph);
+  for (let i = 0; i < 8; i++) await db.doc(ENTWUERFE + '/e' + i).set(entwurf('e' + i));
+  const r = await db.collection(ENTWUERFE).get();
+  assert.equal(r.docs.length, 8);
+  assert.equal(r.uebersprungen, 0);
+});
+
+test('collection entwuerfe holt die Dateien in kleinen Gruppen, nicht alle gleichzeitig', async () => {
+  const graph = fakeGraph();
+  const { db } = oeffneSpeicher(graph);
+  for (let i = 0; i < 20; i++) await db.doc(ENTWUERFE + '/e' + i).set(entwurf('e' + i));
+  assert.equal((await db.collection(ENTWUERFE).get()).docs.length, 20);
+  assert.ok(graph.stat.hoechstens <= 5, 'höchstens 5 gleichzeitig, waren ' + graph.stat.hoechstens);
+});
+
+test('eine unlesbare Datei wird übersprungen und gemeldet, die anderen kommen trotzdem', async () => {
+  const graph = fakeGraph();
+  const { db } = oeffneSpeicher(graph);
+  await db.doc(ENTWUERFE + '/a1').set(entwurf('a1'));
+  graph.dateien.set('linkedin-post-generator/entwuerfe/kaputt.json', '{nicht json');
+  const r = await db.collection(ENTWUERFE).get();
+  assert.deepEqual(r.docs.map((d) => d.data().id), ['a1']);
+  assert.equal(r.uebersprungen, 1);
+});
+
+test('ki und verbrauch liegen als eigene Dateien im App-Ordner', async () => {
+  const graph = fakeGraph();
+  const { ki, verbrauch } = oeffneSpeicher(graph);
+  assert.equal(await ki.lies(), null);
+  await ki.setze({ modell: 'claude-haiku-5-5', monatslimit: 5 });
+  assert.deepEqual(await ki.lies(), { modell: 'claude-haiku-5-5', monatslimit: 5 });
+  await verbrauch.setze({ '2026-12': { 'claude-haiku-5-5': { aufrufe: 1, eingabe: 10, ausgabe: 5 } } });
+  assert.deepEqual(await verbrauch.lies(), { '2026-12': { 'claude-haiku-5-5': { aufrufe: 1, eingabe: 10, ausgabe: 5 } } });
+  assert.ok(graph.dateien.has('linkedin-post-generator/ki.json') && graph.dateien.has('linkedin-post-generator/verbrauch.json'));
 });

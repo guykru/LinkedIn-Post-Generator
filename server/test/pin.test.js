@@ -54,6 +54,26 @@ test('PIN: falsche Versuche eines Geräts sperren andere Geräte nicht', async (
   });
 });
 
+// Hinter Docker Desktop kommen oft alle Geräte mit derselben Adresse an. Dann darf eine richtige Anmeldung
+// die Fehlversuche anderer nicht löschen, und für alle zusammen gilt eine feste Obergrenze.
+test('PIN: alle Geräte zusammen haben höchstens 30 Fehlversuche pro Stunde, eine richtige Anmeldung setzt das nicht zurück', async () => {
+  let zeit = 1_000_000;
+  await mitPin(async (pin) => {
+    await pin.setze('4711');
+    for (let runde = 0; runde < 7; runde++) {
+      for (let i = 0; i < 4; i++) pin.anmelden('0000', '172.17.0.1');
+      if (runde < 6) assert.ok(pin.anmelden('4711', '172.17.0.1').zeichen, 'Runde ' + runde);
+      zeit += 60_000;
+    }
+    // 28 Fehlversuche, zwei weitere von einem anderen Gerät erreichen die Grenze
+    pin.anmelden('0000', '10.0.0.7'); pin.anmelden('0000', '10.0.0.7');
+    assert.equal(pin.anmelden('4711', '10.0.0.8').gesperrt, true);
+    assert.equal(pin.anmelden('4711', '172.17.0.1').gesperrt, true);
+    zeit += 3_600_000;
+    assert.ok(pin.anmelden('4711', '10.0.0.8').zeichen);
+  }, () => zeit);
+});
+
 test('PIN: jede weitere Sperre desselben Geräts dauert doppelt so lang', async () => {
   let zeit = 1_000_000;
   await mitPin(async (pin) => {

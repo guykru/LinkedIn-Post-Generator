@@ -3,6 +3,7 @@
 import { ENTWUERFE, pruefungFuer } from '../oberflaeche/pfade.js';
 
 const fehler = (code, message) => Object.assign(new Error(message), { code });
+const GRUPPE = 5;
 const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugriff die Berechtigung Files.ReadWrite.AppFolder bestätigen.';
 
 // graph: { get(url), put(url, body), delete(url) }, Fehler tragen statusCode
@@ -45,19 +46,36 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator' } = {
       return {
         async get() {
           if (pfad !== ENTWUERFE) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
-          const liste = await rufe(() => graph.get(url('entwuerfe', 'children')), { fehltErlaubt: true });
-          const namen = ((liste && liste.value) || []).map((k) => k.name).filter((n) => /^[\w-]{1,40}\.json$/.test(n));
-          const werte = await Promise.all(namen.map((n) => lies('entwuerfe/' + n)));
-          return { docs: werte.filter((w) => w !== null).map((w) => ({ data: () => w })) };
+          // Graph liefert die Liste seitenweise (rund 200 Einträge). Alle Seiten holen, sonst fehlen ältere Entwürfe.
+          const namen = [];
+          let seite = await rufe(() => graph.get(url('entwuerfe', 'children')), { fehltErlaubt: true });
+          for (let n = 0; seite && n < 100; n++) {
+            namen.push(...(seite.value || []).map((k) => k.name).filter((x) => /^[\w-]{1,40}\.json$/.test(x)));
+            const weiter = seite['@odata.nextLink'];
+            seite = weiter ? await rufe(() => graph.get(weiter)) : null;
+          }
+          // In kleinen Gruppen, damit Microsoft nicht bremst. Eine unlesbare Datei fehlt nur selbst, statt alles zu verhindern.
+          const werte = []; let uebersprungen = 0;
+          for (let i = 0; i < namen.length; i += GRUPPE) {
+            const teil = await Promise.allSettled(namen.slice(i, i + GRUPPE).map((n) => lies('entwuerfe/' + n)));
+            for (const r of teil) {
+              if (r.status === 'fulfilled') { if (r.value && typeof r.value === 'object') werte.push(r.value); }
+              else if (r.reason && r.reason.code === 'keine_freigabe') throw r.reason;
+              else uebersprungen++;
+            }
+          }
+          return { docs: werte.map((w) => ({ data: () => w })), uebersprungen };
         },
       };
     },
   };
 
+  const datei = (name) => ({ lies: () => lies(name), setze: (wert) => schreibe(name, wert) });
   const schluessel = {
     async lies() { const o = await lies('schluessel.json'); return (o && typeof o.schluessel === 'string') ? o.schluessel : null; },
     setze: (wert) => schreibe('schluessel.json', { schluessel: wert }),
     loesche: () => loesche('schluessel.json'),
   };
-  return { db, schluessel };
+  // Modell und Monatslimit, und der Verbrauch je Monat und Modell (für die Kostenbremse)
+  return { db, schluessel, ki: datei('ki.json'), verbrauch: datei('verbrauch.json') };
 }
