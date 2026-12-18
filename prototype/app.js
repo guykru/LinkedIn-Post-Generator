@@ -251,15 +251,15 @@ function versionText(v) { return v.version + (v.datum ? ' vom ' + new Date(v.dat
 function versionBlock() {
   const s = state.version; const laeuft = updateVorher !== null;
   if (!s) return h('div', { id: 'version' });
-  const neu = s.neueste && s.laufend && s.neueste.version !== s.laufend.version;
+  const neu = s.neu;
   return h('div', { id: 'version', class: 'card', 'aria-live': 'polite' }, h('h2', null, 'Version'),
     h('p', { class: 'small' }, 'Auf diesem Server: ', s.laufend ? versionText(s.laufend) : 'unbekannt'),
-    h('p', { class: 'small' }, 'Neueste auf GitHub: ', s.neueste ? versionText(neu && s.neuerungen ? { ...s.neueste, titel: null } : s.neueste) : 'gerade nicht abrufbar'),
-    neu && s.neuerungen && s.neuerungen.length ? h('p', { class: 'small' }, 'Neu darin:') : null,
-    neu && s.neuerungen && s.neuerungen.length ? h('ul', { class: 'small' }, s.neuerungen.slice(0, 8).map((t) => h('li', null, t))) : null,
+    h('p', { class: 'small' }, 'Neueste auf GitHub: ', s.neueste ? versionText(neu ? { ...s.neueste, titel: null } : s.neueste) : 'gerade nicht abrufbar'),
+    neu ? h('p', { class: 'small' }, 'Neu darin:') : null,
+    neu ? h('ul', { class: 'small' }, s.neuerungen.slice(0, 8).map((t) => h('li', null, t))) : null,
     state.updateMeldung ? h('p', { class: laeuft ? 'busy' : 'notice' }, state.updateMeldung)
       : state.updateFertig && s.letzter ? h('p', { class: s.letzter.ok ? 'small' : 'notice' }, s.letzter.meldung)
-      : s.neueste && s.laufend ? h('p', { class: 'small' }, neu ? 'Es gibt eine neue Version.' : 'Du hast die neueste Version.') : null,
+      : s.neueste && s.laufend ? h('p', { class: 'small' }, neu === null ? 'Der Vergleich mit GitHub ist gerade nicht möglich. Versuche es in einer Minute noch einmal.' : neu ? 'Es gibt eine neue Version.' : 'Du hast die neueste Version.') : null,
     s.aenderbar && s.eingerichtet ? h('div', { class: 'row' },
       h('button', { class: 'btn' + (neu ? ' primary' : ''), type: 'button', disabled: laeuft, onclick: startUpdate }, neu ? 'Jetzt aktualisieren' : 'Nach Updates suchen'),
       state.updateFertig && !laeuft ? h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Seite neu laden') : null) : null,

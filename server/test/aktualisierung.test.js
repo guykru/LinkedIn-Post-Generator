@@ -84,3 +84,11 @@ test('nur der Rechner selbst kann ein Update auslösen', () => mitOrdner(async (
     assert.equal(await da(join(ordner, 'anfrage')), true);
   } finally { for (const srv of [s.oeffentlich, s.verwaltung]) { srv.closeAllConnections(); srv.close(); } }
 }));
+
+test('kennt GitHub die laufende Version noch nicht, wird keine neue Version behauptet', () => mitOrdner(async (ordner, stand) => {
+  const fetch = github([commit(B, 'Zwei'), commit(A, 'Eins')]);
+  const neu = async (version) => { await stand({ version, laeuft: false, ok: true, meldung: '', zeit: '' }); return (await (await oeffneAktualisierung({ ordner, fetch })).status()).neu; };
+  assert.equal(await neu(C), null);
+  assert.equal(await neu(B), false);
+  assert.equal(await neu(A), true);
+}));

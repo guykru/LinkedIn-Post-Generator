@@ -33,6 +33,8 @@ export async function oeffneAktualisierung({ ordner, fetch = globalThis.fetch, j
       eingerichtet: !!stand,
       laufend: stand && (stelle >= 0 ? alsVersion(liste[stelle]) : { version: kurz(stand.version), titel: null, datum: null }),
       neueste: liste?.length ? alsVersion(liste[0]) : null,
+      // null heisst: kein Vergleich möglich, etwa weil GitHub einen eben erst erschienenen Stand noch nicht meldet
+      neu: stelle >= 0 ? stelle > 0 : null,
       neuerungen: stelle >= 0 ? liste.slice(0, stelle).map((c) => alsVersion(c).titel) : null,
       angefordert,
       laeuft: !!stand?.laeuft && jetzt() - Date.parse(stand.zeit) < HOECHSTDAUER,
