@@ -2,13 +2,37 @@
 
 Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigenen Stichworten über ein kurzes Interview oder aus aktuellen Themen der Branche. Ton und Branche sind wählbar, zuerst IT. Gestaltet im Look von flexunite.
 
-## Stand
+![Startseite: Stichworte, Ton und Länge wählen](docs/images/start.png)
+
+## Was es kann
+
+- **Interview statt leerem Blatt:** zwei, drei Stichworte eingeben, drei Rückfragen beantworten, drei Varianten bekommen.
+- **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle.
+- **Bild zu jedem Post:** quadratisches Bild mit flexunite-Logo, flexunite-Farben und der Kernaussage als Schlagzeile.
+- **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
+- **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
+- **Schweizer Rechtschreibung:** nie ß, immer ss.
+
+![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
+
+![Bild zum Post im flexunite-Look](docs/images/bild.png)
+
+## Neuigkeiten
+
+| Datum | Was ist neu |
+| --- | --- |
+| 18.12.2026 | Bild zu jedem Post mit Logo und Farben von flexunite, mit Download |
+| 18.12.2026 | Schweizer Rechtschreibung: Oberfläche und Posts ohne ß |
+| 18.12.2026 | Prototyp (Stufe 0) läuft direkt in Claude: Interview, drei Varianten, aktuelle Themen, Firmenprofil, Entwürfe |
+| 18.12.2026 | Konzept und klickbare Mockups erstellt |
+
+## Stand und Fahrplan
 
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
-| 0 | Prototyp als Seite direkt in Claude | gebaut, liegt in `prototype/` |
-| 1 | Gehostete Web-App für Kollegen, auch in Teams und SharePoint | geplant |
-| 2 | Öffnung für fremde Firmen | geplant |
+| 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
+| 1 | Gehostete Web-App für Kollegen, auch in Teams und SharePoint, Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
+| 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
 
 ## Prototyp
@@ -16,7 +40,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 `prototype/` enthält eine Claude-Artifact-Seite ohne Build-Schritt:
 
 - `logic.js`: reine Funktionen, die Aufträge an die KI bauen und Antworten prüfen
-- `app.js`: Oberfläche, Aufrufe an Claude, Speicherung
+- `app.js`: Oberfläche, Aufrufe an Claude, Speicherung, Bild zum Post
 - `index.html`, `style.css`: Seite und Gestaltung
 
 Tests laufen mit Node 20 oder neuer:

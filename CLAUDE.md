@@ -1,0 +1,8 @@
+# Regeln für dieses Repository
+
+- **README aktuell halten:** Bei jeder sichtbaren Änderung an der App im selben Commit das `README.md` nachführen: eine neue Zeile oben in der Tabelle «Neuigkeiten» (Datum, was ist neu), die Liste «Was es kann» und die Tabelle «Stand und Fahrplan» anpassen, und die Bilder in `docs/images/` neu aufnehmen, wenn sich die Oberfläche geändert hat.
+- **Rechtschreibung:** Schweizer Schreibweise, nie ß, immer ss. Gilt für Oberfläche, erzeugte Posts, README und Dokumente.
+- **Sprache:** Oberfläche, Dokumente und Commit-Nachrichten auf Deutsch.
+- **Gestaltung:** flexunite-Look, fast schwarzer Grund, Hellgrün `#8FDC3C` als einzige Akzentfarbe, Schrift Schibsted Grotesk, eckige Knoten aus dem Logo als Motiv.
+- **Ehrlichkeit:** Die App darf keine Zahlen, Kunden, Namen oder Zitate erfinden. Diese Regel in den Aufträgen an die KI nie abschwächen.
+- **Tests:** Logik testgetrieben entwickeln. Vor jedem Commit `cd prototype && node --test test/logic.test.js`.
