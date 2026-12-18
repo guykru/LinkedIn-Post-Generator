@@ -129,3 +129,11 @@ test('Gründlichkeit: Standard ist Hoch, Unbekanntes fällt darauf zurück', () 
   assert.deepEqual(L.GRUENDLICHKEIT.map(L.modelTierFuer), ['complex', 'default', 'quick']);
   for (const x of [undefined, null, '', 'hoch', 'constructor', 5]) assert.equal(L.modelTierFuer(x), 'complex', String(x));
 });
+
+test('speicherHinweis sagt, wo Profil und Entwürfe liegen', () => {
+  assert.equal(L.speicherHinweis('onedrive'), 'Schlüssel, Profil und Entwürfe liegen in deinem OneDrive. Nur du siehst sie.');
+  assert.equal(L.speicherHinweis('server'), 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.');
+  assert.equal(L.speicherHinweis('claude'), 'Profil und Entwürfe werden in Claude gespeichert.');
+  assert.equal(L.speicherHinweis('browser'), 'Profil und Entwürfe werden in diesem Browser gespeichert.');
+  assert.equal(L.speicherHinweis('unbekannt'), L.speicherHinweis('browser'));
+});

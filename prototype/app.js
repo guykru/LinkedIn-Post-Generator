@@ -5,6 +5,8 @@ const MODEL = 'claude-fable-5-2';
 const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['profil', 'Firmenprofil']];
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
+// Wo die Daten liegen: 'onedrive' (SharePoint-App), 'server' (Docker), sonst Claude oder Browser
+const ORT = (window.claude && window.claude.ort) || (SERVER ? 'server' : null);
 if (SERVER) VIEWS.push(['einstellungen', 'Einstellungen']);
 const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Neu schreiben'];
 
@@ -501,7 +503,7 @@ function viewThemen() {
 }
 function viewEntwuerfe() {
   return h('div', { class: 'col' },
-    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, SERVER ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
+    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, ORT === 'server' ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
       h('div', { class: 'rubrik' }, String(d.erstellt || '').slice(0, 10) + (d.ton ? ', ' + d.ton : '')),
@@ -521,7 +523,7 @@ function viewProfil() {
       area('p-wen', 'Für wen?', state.profil.wen, 3, (v) => { state.profil.wen = v; dirty.profil = true; }, 'z. B. mittelständische Firmen ohne grosse IT-Abteilung'),
       area('p-tabu', 'Wörter und Themen, die tabu sind', state.profil.tabu, 3, (v) => { state.profil.tabu = v; dirty.profil = true; }, 'z. B. „disruptiv“, Kundennamen ohne Freigabe'),
       area('p-stil', 'Dein Stil: zwei, drei eigene Texte einfügen', state.stil, 3, (v) => { state.stil = v; dirty.stil = true; }, 'Mails, alte Posts oder Blogtexte von dir')),
-    h('p', { class: 'dim' }, SERVER && store.remote ? 'Die Angaben liegen auf dem Server und gelten auf allen Geräten, die diese App öffnen.' : store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
+    h('p', { class: 'dim' }, ORT === 'onedrive' && store.remote ? 'Die Angaben liegen in deinem OneDrive und gelten nur für dich.' : SERVER && store.remote ? 'Die Angaben liegen auf dem Server und gelten auf allen Geräten, die diese App öffnen.' : store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
@@ -535,7 +537,7 @@ function viewEinstellungen() {
       s.aenderbar ? [
         h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
           h('input', { type: 'password', id: 'schluessel', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') saveSchluessel(); } })),
-        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
+        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ORT === 'onedrive' ? ' an. Er wird in deinem OneDrive gespeichert und danach nirgends mehr angezeigt. Die Kosten laufen über dein Anthropic-Konto.' : ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
@@ -550,7 +552,7 @@ function viewEinstellungen() {
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
-  $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
+  $storage.textContent = L.speicherHinweis(store.remote ? ORT || 'claude' : 'browser');
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(view());
   redrawBild();
@@ -569,7 +571,7 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
-  if (SERVER) { ladeEinstellungen(); ladeVersion(); addEventListener('focus', frischeAuf); }
+  if (SERVER) { ladeEinstellungen(); if (SERVER.version) ladeVersion(); addEventListener('focus', frischeAuf); }
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));

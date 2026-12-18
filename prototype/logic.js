@@ -232,3 +232,12 @@ export function wrapText(text, maxWidth, measure) {
   if (line) lines.push(line);
   return lines;
 }
+
+// Wo die App Profil und Entwürfe ablegt, je nach Laufzeit: in Claude, auf dem eigenen Server, im OneDrive oder im Browser
+const SPEICHER_HINWEIS = {
+  onedrive: 'Schlüssel, Profil und Entwürfe liegen in deinem OneDrive. Nur du siehst sie.',
+  server: 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.',
+  claude: 'Profil und Entwürfe werden in Claude gespeichert.',
+  browser: 'Profil und Entwürfe werden in diesem Browser gespeichert.',
+};
+export function speicherHinweis(ort) { return SPEICHER_HINWEIS[ort] || SPEICHER_HINWEIS.browser; }
