@@ -1,0 +1,74 @@
+name: Ausliefern
+
+# Liefert die Web-App neu aus, sobald «Prüfen» auf main bestanden ist. Kein Schritt von Hand auf dem Server.
+# Welche Secrets dafür nötig sind, steht in docs/betrieb.md. Fehlen sie, wird nichts ausgeliefert.
+on:
+  workflow_run:
+    workflows: ['Prüfen']
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ausliefern
+  cancel-in-progress: false
+
+jobs:
+  ausliefern:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      DEPLOY_HOOK_URL: ${{ secrets.DEPLOY_HOOK_URL }}
+    steps:
+      - name: Sind die Zugangsdaten hinterlegt?
+        id: bereit
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ] || [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then
+            echo "::notice::Auslieferung übersprungen: Die Secrets aus docs/betrieb.md sind noch nicht hinterlegt."
+            echo "ja=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ja=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.bereit.outputs.ja == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Stand bestimmen
+        if: steps.bereit.outputs.ja == 'true'
+        id: stand
+        run: echo "text=$(git rev-parse --short HEAD), $(TZ=Europe/Zurich date +%d.%m.%Y)" >> "$GITHUB_OUTPUT"
+      - uses: supabase/setup-cli@v1
+        if: steps.bereit.outputs.ja == 'true'
+      - name: Datenbank-Migrationen einspielen
+        if: steps.bereit.outputs.ja == 'true'
+        working-directory: web
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push
+      - uses: docker/login-action@v3
+        if: steps.bereit.outputs.ja == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Abbild bauen und ablegen
+        if: steps.bereit.outputs.ja == 'true'
+        run: |
+          ABBILD="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')-web"
+          docker build web \
+            --build-arg NEXT_PUBLIC_SUPABASE_URL="$NEXT_PUBLIC_SUPABASE_URL" \
+            --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+            --build-arg NEXT_PUBLIC_APP_STAND="${{ steps.stand.outputs.text }}" \
+            -t "$ABBILD:latest" -t "$ABBILD:${{ github.event.workflow_run.head_sha }}"
+          docker push --all-tags "$ABBILD"
+      - name: Hosting anstossen
+        if: steps.bereit.outputs.ja == 'true' && env.DEPLOY_HOOK_URL != ''
+        run: curl --fail --silent --show-error -X POST "$DEPLOY_HOOK_URL" > /dev/null

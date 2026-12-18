@@ -79,25 +79,28 @@ export function Generator() {
         <h1>Worüber willst du posten?</h1>
         <p className="lead">Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.</p>
       </div>
+      <div className="panel">
       <div className="field">
         <label htmlFor="stich">Deine Stichworte</label>
         <textarea id="stich" rows={3} maxLength={MAX_INPUT} value={stichworte} placeholder="z. B. Citrix-Migration am Wochenende, Montag lief alles" onChange={(e) => setStichworte(e.target.value)} />
       </div>
+      <div className="trenner" />
       <div className="split">
         <Chips titel="Ton" optionen={TOENE} wert={ton} waehle={setTon} />
         <Chips titel="Länge" optionen={LAENGEN} wert={laenge} waehle={setLaenge} />
       </div>
-      <div className="field" style={{ maxWidth: 420 }}>
+      <div className="field" style={{ maxWidth: 320 }}>
         <label htmlFor="branche">Branche</label>
         <select id="branche" value={branche} onChange={(e) => setBranche(e.target.value)}>
           {BRANCHEN.map((b) => <option key={b}>{b}</option>)}
           {['Handwerk', 'Beratung', 'Industrie'].map((b) => <option key={b} disabled>{b} (kommt später)</option>)}
         </select>
       </div>
+      </div>
       <Status laeuft={laeuft} fehler={fehler} />
       <div className="row">
         <button type="button" className="btn primary" disabled={!!laeuft} onClick={rueckfragen}>Weiter zu den Rückfragen</button>
-        <Link className="btn" href="/themen" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Keine Idee? Aktuelle Themen ansehen</Link>
+        <Link className="btn" href="/themen">Keine Idee? Aktuelle Themen ansehen</Link>
       </div>
     </div>
   );

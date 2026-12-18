@@ -29,12 +29,12 @@ export default async function Einstellungen() {
           <Limit limit={stand.limit} />
           <div className="card">
             <h2>Verbrauch in diesem Monat</h2>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
-              <thead><tr style={{ textAlign: 'left', color: 'var(--dim)' }}><th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Posts</th></tr></thead>
+            <table>
+              <thead><tr><th scope="col">Person</th><th scope="col">Rolle</th><th scope="col">Posts</th></tr></thead>
               <tbody>
                 {uebersicht.map((u) => (
-                  <tr key={u.user_id} style={{ borderTop: '1px solid var(--line)' }}>
-                    <td style={{ padding: '8px 0', overflowWrap: 'anywhere' }}>{u.email}</td>
+                  <tr key={u.user_id}>
+                    <td>{u.email}</td>
                     <td>{u.rolle === 'verwalter' ? 'Verwalter' : 'Mitglied'}</td>
                     <td>{u.posts} von {stand.limit}</td>
                   </tr>

@@ -32,8 +32,8 @@ export function Schluessel({ endung }: { endung: string | null }) {
     <div className="card">
       <h2>KI-Schlüssel der Firma</h2>
       <p className="small">Ein Schlüssel für alle. Die Kosten für die KI laufen über euer Konto bei Anthropic, nicht über diese App.</p>
-      <ol className="small" style={{ margin: 0, paddingLeft: 20 }}>
-        <li>Konto bei Anthropic anlegen: <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">console.anthropic.com</a></li>
+      <ol className="small">
+        <li>Konto bei Anthropic anlegen: <a href="https://platform.claude.com" target="_blank" rel="noopener noreferrer">Anthropic Console</a></li>
         <li>Zahlungsart und Ausgabengrenze hinterlegen</li>
         <li>Schlüssel erzeugen und hier einfügen</li>
       </ol>

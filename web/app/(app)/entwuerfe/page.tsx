@@ -21,7 +21,7 @@ export default async function Entwuerfe() {
               <h2>{d.titel || 'Ohne Titel'}</h2>
               <p className="small">{String(d.varianten?.[0]?.text ?? '').slice(0, 140)} …</p>
               <div className="row">
-                <Link className="btn outline small" style={{ display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href={`/entwuerfe/${d.id}`}>Öffnen</Link>
+                <Link className="btn outline small" href={`/entwuerfe/${d.id}`}>Öffnen</Link>
                 <form action={entwurfLoeschen}>
                   <input type="hidden" name="id" value={d.id} />
                   <button className="btn small" aria-label={`Entwurf «${d.titel || 'Ohne Titel'}» löschen`}>Löschen</button>
@@ -33,7 +33,7 @@ export default async function Entwuerfe() {
       ) : (
         <div className="card">
           <p className="small">Noch keine Entwürfe. Dein erster Post ist drei Minuten entfernt.</p>
-          <Link className="btn primary" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href="/">Neuen Post beginnen</Link>
+          <Link className="btn primary" style={{ alignSelf: 'flex-start' }} href="/">Neuen Post beginnen</Link>
         </div>
       )}
     </div>

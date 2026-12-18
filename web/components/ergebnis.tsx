@@ -96,7 +96,7 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen }: { entwurf: EntwurfAnsic
                 onChange={(e) => bildzeile(e.target.value)} onBlur={() => { void bildzeileSpeichern(entwurf.id, nr, v.bildzeile || ''); }} />
             </div>
             {bildUrl
-              ? <a className="btn outline small" style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }} href={bildUrl} download="linkedin-post-bild.png">Bild herunterladen</a>
+              ? <a className="btn outline small" style={{ alignSelf: 'flex-start' }} href={bildUrl} download="linkedin-post-bild.png">Bild herunterladen</a>
               : <p className="dim">Klick mit der rechten Maustaste auf das Bild und wähl «Bild speichern unter».</p>}
           </div>
         </div>

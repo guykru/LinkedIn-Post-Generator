@@ -1,0 +1,59 @@
+name: Prüfen
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  prototyp-und-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Logik des Prototyps
+        run: node --test test/logic.test.js
+        working-directory: prototype
+      - name: Server für den Docker-Betrieb
+        run: npm ci && npm test
+        working-directory: server
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Typen
+        run: npx next typegen && npx tsc --noEmit
+      - name: Logik, Verschlüsselung, KI-Abläufe
+        run: npm test
+      - name: Zugriffsregeln der Datenbank
+        run: npm run test:rls
+      - name: Browser für die Oberflächentests
+        run: npx playwright install --with-deps chromium
+      - name: Oberfläche
+        run: npm run test:e2e

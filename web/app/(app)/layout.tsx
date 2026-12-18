@@ -28,7 +28,7 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
     <div className="shell">
       <nav className="side" aria-label="Hauptmenü">
         <div className="brand">
-          <AppLogo groesse={56} />
+          <AppLogo groesse={40} />
           <p className="appname">LinkedIn Post Generator</p>
           <FlexuniteWortmarke />
           <p className="tagline">LinkedIn-Posts, die nach dir klingen</p>
@@ -36,8 +36,9 @@ export default async function AppLayout({ children }: LayoutProps<'/'>) {
         <Menu />
         <div className="storage">
           <p className="small">{stand.posts} von {stand.limit} Posts diesen Monat</p>
+          <div className={`meter${stand.posts >= stand.limit ? ' voll' : ''}`} aria-hidden="true"><span style={{ width: `${Math.min(100, Math.round((stand.posts / Math.max(1, stand.limit)) * 100))}%` }} /></div>
           <p className="dim">{user.email}</p>
-          <form action={abmelden}><button className="btn small" style={{ marginTop: 10 }}>Abmelden</button></form>
+          <form action={abmelden}><button className="linkknopf">Abmelden</button></form>
         </div>
       </nav>
       <main id="main">{children}</main>

@@ -15,6 +15,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner.
+- **Web-App für die Firma (im Bau):** Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
@@ -24,6 +25,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Neue Gestaltung für Prototyp und Web-App: ruhigere Schrift, gruppierte Eingaben, schmale Seitenleiste, bessere Darstellung auf dem Handy |
+| 18.12.2026 | Web-App (Stufe 1a) gebaut: Anmeldung, Firmen mit Verwalter und Mitgliedern, verschlüsselter KI-Schlüssel pro Firma, Monatslimit pro Person, Auslieferung über Git. Noch nicht gehostet |
 | 18.12.2026 | Beim Betrieb mit Docker: Anthropic-API-Schlüssel direkt in der App unter «Einstellungen» hinterlegen |
 | 18.12.2026 | Läuft mit Docker auf dem eigenen Rechner, im ganzen Netz erreichbar, und aktualisiert sich selbst über Git |
 | 18.12.2026 | Eigenes App-Logo: das flexunite-X in einer Sprechblase |
@@ -37,7 +40,9 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1 | Gehostete Web-App für Kollegen, auch in Teams und SharePoint, Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git | gebaut und getestet, liegt in `web/`, Hosting steht noch aus |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | geplant |
+| 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
 
@@ -66,6 +71,25 @@ powershell -ExecutionPolicy Bypass -File aktualisieren.ps1
 ```
 
 Mit `automatik-einrichten.ps1` (gleicher Aufruf) richtet Windows eine Aufgabe ein, die das alle 15 Minuten von selbst erledigt. Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
+
+## Web-App (Stufe 1a)
+
+`web/` enthält die Web-App für die ganze Firma: Next.js, Supabase (Datenbank und Anmeldung in der EU), Anthropic-API mit dem Modell `claude-fable-5-2`.
+
+![Web-App: neuer Post mit Stichworten, Ton, Länge und Branche](docs/images/web-start.png)
+
+![Web-App: drei Varianten mit Vorschau, Bild zum Post und Prüfliste](docs/images/web-varianten.png)
+
+![Web-App: Einstellungen für Verwalter mit KI-Schlüssel, Monatslimit, Verbrauch und Einladungen](docs/images/web-einstellungen.png)
+
+<img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
+
+- **Ein KI-Schlüssel pro Firma:** Der Verwalter hinterlegt ihn einmal. Er wird mit AES-256-GCM verschlüsselt gespeichert, verlässt den Server nie und wird nie wieder angezeigt.
+- **Monatslimit pro Person:** Vorgabe 30 Posts. Rückfragen, bis zu fünf Überarbeitungen je Entwurf und die Themensuche zählen nicht.
+- **Getrennte Daten:** Zugriffsregeln in der Datenbank sorgen dafür, dass niemand Entwürfe anderer Personen oder Daten anderer Firmen sieht.
+- **Aktualisierung über Git:** Ein Push auf `main` lässt alle Tests laufen und liefert danach neu aus.
+
+Einrichtung, Secrets und Tests stehen in [docs/betrieb.md](docs/betrieb.md).
 
 ## Prototyp
 
