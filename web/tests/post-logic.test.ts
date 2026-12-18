@@ -123,3 +123,11 @@ test('wrapText bricht nach Breite um', () => {
   assert.deepEqual(L.wrapText('   ', 5, m), []);
   assert.deepEqual(L.wrapText(null, 5, m), []);
 });
+
+test('logik.js ist dieselbe Datei wie prototype/logic.js', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const hier = readFileSync(join(process.cwd(), 'lib/post-logic/logik.js'), 'utf8');
+  const dort = readFileSync(join(process.cwd(), '../prototype/logic.js'), 'utf8');
+  assert.equal(hier, dort, 'Bitte prototype/logic.js nach web/lib/post-logic/logik.js kopieren.');
+});

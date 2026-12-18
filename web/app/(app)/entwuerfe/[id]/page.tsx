@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { supabaseAufServer } from '@/lib/supabase/server';
 import { Ergebnis, type EntwurfAnsicht } from '@/components/ergebnis';
+import { ladeVorgaben } from '@/lib/vorgaben';
 
 export default async function Entwurf({ params }: PageProps<'/entwuerfe/[id]'>) {
   const { id } = await params;
@@ -8,5 +9,5 @@ export default async function Entwurf({ params }: PageProps<'/entwuerfe/[id]'>) 
   const db = await supabaseAufServer();
   const { data } = await db.from('entwuerfe').select('id, varianten, pruefen, quelle').eq('id', id).maybeSingle();
   if (!data) notFound();
-  return <Ergebnis entwurf={data as EntwurfAnsicht} />;
+  return <Ergebnis entwurf={data as EntwurfAnsicht} vorgaben={await ladeVorgaben()} />;
 }

@@ -47,6 +47,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Web-App: Schreibvorgaben pro Firma (Ton, Länge, Sprache, Anrede, Emojis, Hashtags, Schlusszeile, verbotene Wörter), Knopf «In LinkedIn öffnen» und die Prüfung «Klingt das nach KI?». Die Web-App nutzt jetzt dieselbe Logik wie die Docker-Version |
 | 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Gezeigt werden nur Einstiege, die besser sind als der jetzige. Nach «Übernehmen» steht die neue Note oben, und eine neue Prüfung misst mit demselben Massstab |
 | 18.12.2026 | Knopf «In LinkedIn öffnen»: öffnet das Beitragsfenster mit dem Text, dort Bild anhängen und posten oder als Entwurf speichern |
 | 18.12.2026 | Posts, die Anfragen bringen: Ziel «Anfragen gewinnen» mit eigenen Angeboten und Kontaktweg, Standard ist ein Stichwort im Kommentar |
@@ -72,7 +73,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git | gebaut und getestet, liegt in `web/`, Hosting steht noch aus |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut und getestet, liegt in `web/`, Hosting steht noch aus. Hook-Check, Karussell, Anfragen-Posts, Kalender, Kommentar-Helfer und Lernkurve gibt es bisher nur in der Docker-Version |
 | 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | geplant |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |

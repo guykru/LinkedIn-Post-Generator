@@ -1,6 +1,6 @@
 import 'server-only';
 import { supabaseAufServer, type Mitgliedschaft, type Rolle } from '@/lib/supabase/server';
-import type { Variante } from '@/lib/post-logic';
+import { normEinstellungen, type Variante } from '@/lib/post-logic';
 import type { Daten, GespeicherterEntwurf } from './typen';
 
 function pruefe<T>(r: { data: T; error: { message: string } | null }): T {
@@ -29,9 +29,9 @@ export async function supabaseDaten(): Promise<Daten> {
       return pruefe(await db.rpc('firmenschluessel_chiffre')) as string | null;
     },
     async profil(firmaId) {
-      const p = pruefe(await db.from('firmenprofile').select('was, wen, tabu').eq('firma_id', firmaId).maybeSingle());
+      const p = pruefe(await db.from('firmenprofile').select('was, wen, tabu, einstellungen').eq('firma_id', firmaId).maybeSingle());
       const s = pruefe(await db.from('personen').select('stil').eq('user_id', user?.id ?? '').maybeSingle());
-      return { profil: { was: p?.was ?? '', wen: p?.wen ?? '', tabu: p?.tabu ?? '' }, stil: s?.stil ?? '' };
+      return { profil: { was: p?.was ?? '', wen: p?.wen ?? '', tabu: p?.tabu ?? '' }, stil: s?.stil ?? '', einstellungen: normEinstellungen(p?.einstellungen) };
     },
     async buchen(firmaId) {
       const zeilen = pruefe(await db.rpc('verbrauch_buchen', { p_firma: firmaId })) as { erlaubt: boolean; posts: number; limit_pro_person: number; buchung: string | null }[];

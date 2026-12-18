@@ -14,7 +14,7 @@ function zuruecksetzen(neu = {}) {
     tabellen: {
       mitglieder: [{ firma_id: FIRMA, user_id: USER.id, rolle: neu.rolle ?? 'verwalter' }],
       firmen: [{ id: FIRMA, name: 'flexunite' }],
-      firmenprofile: [{ firma_id: FIRMA, was: 'IT-Infrastruktur', wen: 'KMU', tabu: '' }],
+      firmenprofile: [{ firma_id: FIRMA, was: 'IT-Infrastruktur', wen: 'KMU', tabu: '', einstellungen: neu.einstellungen ?? {} }],
       personen: [{ user_id: USER.id, stil: '' }],
       firmenschluessel_info: [{ firma_id: FIRMA, endung: neu.chiffre ? 'wxyz' : null, limit_pro_person: neu.limit ?? 30 }],
       verbrauch: [{ user_id: USER.id, firma_id: FIRMA, monat: '2026-12-01', posts: neu.posts ?? 0 }],
@@ -128,7 +128,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const p = url.pathname;
   if (p === '/__zustand' && req.method === 'POST') { zuruecksetzen(await lesen(req)); return json(res, 200, { ok: true }); }
-  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length });
+  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen });
   if (p.startsWith('/v1/')) return anthropic(req, res, url);
   if (p === '/auth/v1/user') return req.headers.authorization ? json(res, 200, USER) : json(res, 401, { message: 'kein Token' });
   if (p.startsWith('/auth/v1/')) return json(res, 200, {});

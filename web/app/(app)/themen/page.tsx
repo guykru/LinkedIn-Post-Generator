@@ -1,5 +1,6 @@
 import { Themen } from '@/components/themen';
+import { ladeVorgaben } from '@/lib/vorgaben';
 
-export default function ThemenSeite() {
-  return <Themen />;
+export default async function ThemenSeite() {
+  return <Themen vorgaben={await ladeVorgaben()} />;
 }

@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMitgliedschaft, getUser, supabaseAufServer } from '@/lib/supabase/server';
-import { BILDZEILE_MAX, clip, ohneEszett, type Variante } from '@/lib/post-logic';
+import { BILDZEILE_MAX, clip, normEinstellungen, ohneEszett, type Variante } from '@/lib/post-logic';
 
 export type Meldung = { fehler: string | null; ok?: string | null };
 
@@ -83,4 +83,16 @@ export async function firmaVerlassen(): Promise<Meldung> {
   const { error } = await db.rpc('firma_verlassen');
   if (error) return { fehler: 'Das hat nicht geklappt. Der letzte Verwalter kann die Firma nicht verlassen.' };
   redirect('/');
+}
+
+/** Schreibvorgaben der Firma. Nur Verwalter. Jeder Wert wird geprüft, Unbekanntes fällt weg. */
+export async function einstellungenSpeichern(werte: Record<string, unknown>): Promise<Meldung> {
+  const m = await getMitgliedschaft();
+  if (!m || m.rolle !== 'verwalter') return { fehler: 'Das dürfen nur Verwalter.' };
+  const einstellungen = ohneEszett(normEinstellungen(werte));
+  const db = await supabaseAufServer();
+  const { error } = await db.from('firmenprofile').update({ einstellungen }).eq('firma_id', m.firmaId);
+  if (error) return { fehler: 'Die Einstellungen konnten nicht gespeichert werden.' };
+  revalidatePath('/einstellungen');
+  return { fehler: null, ok: 'Gespeichert. Die Vorgaben gelten ab dem nächsten Post für alle in eurer Firma.' };
 }

@@ -1,4 +1,4 @@
-import type { Profil, Thema, Variante } from '@/lib/post-logic';
+import type { Einstellungen, Profil, Thema, Variante } from '@/lib/post-logic';
 
 export type Rolle = 'verwalter' | 'mitglied';
 export type Fehlercode =
@@ -19,7 +19,8 @@ export interface Daten {
   user(): Promise<{ id: string; email: string } | null>;
   mitgliedschaft(): Promise<{ firmaId: string; rolle: Rolle } | null>;
   chiffre(): Promise<string | null>;
-  profil(firmaId: string): Promise<{ profil: Profil; stil: string }>;
+  /** Firmenprofil, Stilvorlage der Person und die geprüften Vorgaben der Firma. */
+  profil(firmaId: string): Promise<{ profil: Profil; stil: string; einstellungen: Einstellungen }>;
   buchen(firmaId: string): Promise<{ erlaubt: boolean; posts: number; limit: number; buchung: string | null }>;
   /** Nimmt genau diese Buchung zurück, solange aus ihr kein Entwurf entstanden ist. */
   zuruecknehmen(buchung: string): Promise<void>;

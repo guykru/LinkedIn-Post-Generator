@@ -92,3 +92,21 @@ test('ohne Anmeldung ist nichts lesbar', async () => {
   await expect(db.query('select * from firmen')).rejects.toThrow();
   await db.query('rollback');
 });
+
+test('Einstellungen der Firma: Mitglieder lesen, nur Verwalter ändern, fremde Firma sieht nichts', async () => {
+  const leer = await als(db, a2, () => db.query(`select einstellungen from firmenprofile where firma_id = $1`, [firmaA]));
+  expect(leer.rows).toEqual([{ einstellungen: {} }]);
+  const mitglied = await als(db, a2, () => db.query(`update firmenprofile set einstellungen = '{"signatur":"gekapert"}' where firma_id = $1`, [firmaA]));
+  expect(mitglied.rowCount).toBe(0);
+  const chef = await als(db, a1, () => db.query(`update firmenprofile set einstellungen = '{"signatur":"Mehr auf flexunite.ch"}' where firma_id = $1`, [firmaA]));
+  expect(chef.rowCount).toBe(1);
+  const fremd = await als(db, b1, () => db.query(`select einstellungen from firmenprofile where firma_id = $1`, [firmaA]));
+  expect(fremd.rowCount).toBe(0);
+  const fremdSchreibt = await als(db, b1, () => db.query(`update firmenprofile set einstellungen = '{}' where firma_id = $1`, [firmaA]));
+  expect(fremdSchreibt.rowCount).toBe(0);
+});
+
+test('Einstellungen müssen ein Objekt sein und dürfen nicht riesig werden', async () => {
+  await expect(als(db, a1, () => db.query(`update firmenprofile set einstellungen = '[1,2]' where firma_id = $1`, [firmaA]))).rejects.toThrow();
+  await expect(als(db, a1, () => db.query(`update firmenprofile set einstellungen = jsonb_build_object('x', repeat('a', 30000)) where firma_id = $1`, [firmaA]))).rejects.toThrow();
+});

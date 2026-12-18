@@ -1,6 +1,6 @@
 // Die Abläufe hinter den KI-Routen. Ohne Next und ohne Netz, damit sie mit gefälschter KI testbar sind.
 import {
-  BRANCHEN, LAENGEN, TOENE, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
+  BRANCHEN, LAENGEN, TOENE, abschluss, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
   extractJson, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
   type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
@@ -108,7 +108,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   if (!g || (!stichworte && !thema)) return fehler('eingabe', 'Gib ein paar Stichworte ein oder wähle ein Thema.');
   const antworten: FrageAntwort[] = (Array.isArray(roh.antworten) ? roh.antworten : []).slice(0, 3)
     .map((a) => objekt(a)).map((a) => ({ frage: text(a.frage), antwort: text(a.antwort) })).filter((a) => a.frage);
-  const { profil, stil } = await u.daten.profil(b.firmaId);
+  const { profil, stil, einstellungen } = await u.daten.profil(b.firmaId);
 
   const buchung = await u.daten.buchen(b.firmaId);
   if (!buchung.erlaubt || !buchung.buchung) {
@@ -117,7 +117,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   let antwort: string;
   try {
     antwort = await b.ki.text({
-      prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung) }),
+      prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen }),
       maxTokens: 6000,
     });
   } catch (e) {
@@ -125,7 +125,10 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
     return kiFehler(e, b.rolle);
   }
   try {
-    const { varianten, pruefen } = ohneEszett(parseVariants(extractJson(antwort)));
+    const gelesen = ohneEszett(parseVariants(extractJson(antwort)));
+    // Schlusszeile und feste Hashtags setzt die App selbst, darauf ist bei der KI kein Verlass
+    const varianten = gelesen.varianten.map((v) => ({ ...v, text: abschluss(v.text, einstellungen) }));
+    const pruefen = gelesen.pruefen;
     const entwurf = {
       titel: ohneEszett((thema?.titel || stichworte).slice(0, 120)), ton: g.ton, varianten, pruefen,
       quelle: thema ? { titel: ohneEszett(thema.quelle_titel ?? ''), url: thema.quelle_url ?? null } : null,
@@ -198,12 +201,12 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
   if (entwurf.ueberarbeitungen >= MAX_UEBERARBEITUNGEN) {
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
-  const { profil } = await u.daten.profil(b.firmaId);
+  const { profil, einstellungen } = await u.daten.profil(b.firmaId);
   // Erst zählen, dann die KI rufen: so umgeht weder ein Abbruch noch eine gleichzeitige Anfrage die Grenze.
   if (!(await u.daten.ueberarbeitungZaehlen(entwurf.id))) {
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
-  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil }), maxTokens: 3000 })[Symbol.asyncIterator]();
+  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), maxTokens: 3000 })[Symbol.asyncIterator]();
   // Das erste Stück abwarten: Fehler wie ein ungültiger Schlüssel kommen so noch als saubere Fehlerantwort an.
   let erstes: IteratorResult<string>;
   try {
@@ -214,8 +217,8 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
   if (erstes.done) return UNLESBAR();
   const rest: AsyncIterable<string> = { [Symbol.asyncIterator]: () => quelle };
   const strom = stromOhneEszett(rest, erstes.value, async (ganz) => {
-    const neu = ganz.trim();
-    if (!neu) return;
+    const neu = abschluss(ganz.trim(), einstellungen);
+    if (!ganz.trim()) return;
     const varianten = entwurf.varianten.map((v, i) => (i === nr ? { ...v, text: neu } : v));
     await u.daten.entwurfAktualisieren(entwurf.id, varianten);
   });

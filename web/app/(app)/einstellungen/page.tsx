@@ -2,6 +2,8 @@ import { getMitgliedschaft, supabaseAufServer } from '@/lib/supabase/server';
 import { ladeStand } from '@/lib/stand';
 import { Einladen, Limit, Schluessel, Verlassen } from '@/components/einstellungen';
 import { einladungLoeschen } from '../aktionen';
+import { Schreibvorgaben } from '@/components/schreibvorgaben';
+import { normEinstellungen } from '@/lib/post-logic';
 
 export default async function Einstellungen() {
   const m = await getMitgliedschaft();
@@ -11,18 +13,20 @@ export default async function Einstellungen() {
   const verwalter = m.rolle === 'verwalter';
   const db = await supabaseAufServer();
   const uebersicht = verwalter ? ((await db.rpc('mitglieder_uebersicht')).data ?? []) as { user_id: string; email: string; rolle: string; posts: number }[] : [];
+  const vorgaben = normEinstellungen((await db.from('firmenprofile').select('einstellungen').eq('firma_id', m.firmaId).maybeSingle()).data?.einstellungen);
   const einladungen = verwalter ? ((await db.from('einladungen').select('id, email, rolle').is('eingeloest', null)).data ?? []) as { id: string; email: string; rolle: string }[] : [];
 
   return (
     <div className="col">
       <div>
         <h1>Einstellungen</h1>
-        <p className="lead">{verwalter ? 'Schlüssel, Monatslimit und Mitglieder eurer Firma.' : 'Dein Stand in diesem Monat. Schlüssel und Limit pflegt euer Verwalter.'}</p>
+        <p className="lead">{verwalter ? 'Schreibvorgaben, Schlüssel, Monatslimit und Mitglieder eurer Firma.' : 'Dein Stand in diesem Monat. Schlüssel und Limit pflegt euer Verwalter.'}</p>
       </div>
       <div className="card">
         <h2>Dein Monat</h2>
         <p className="small">{stand.posts} von {stand.limit} Posts diesen Monat</p>
       </div>
+      <Schreibvorgaben werte={vorgaben} verwalter={verwalter} />
       {verwalter && (
         <>
           <Schluessel endung={stand.endung} />
