@@ -67,7 +67,7 @@ async function needSample() {
 async function askJson(prompt, extra) {
   const s = await needSample();
   const res = await s(prompt, Object.assign({ model: MODEL, modelTier: 'complex', cache: false }, extra || {}));
-  return L.extractJson(res.text);
+  return L.ohneEszett(L.extractJson(res.text));
 }
 async function run(label, fn) {
   if (busy) return;
@@ -177,8 +177,8 @@ function refine(wunsch) {
     const s = await needSample();
     const target = document.getElementById('post');
     const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil }),
-      { model: MODEL, modelTier: 'complex', cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = text; } });
-    const text = String(res.text || '').trim();
+      { model: MODEL, modelTier: 'complex', cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
+    const text = L.ohneEszett(String(res.text || '')).trim();
     if (!text) throw new Error('Claude hat keinen Text geliefert. Versuche es noch einmal.');
     r.varianten[state.v].text = text;
     await saveDraft(r);
@@ -316,7 +316,7 @@ function viewProfil() {
     h('div', null, h('h1', null, 'Firmenprofil'), h('p', { class: 'lead' }, 'Einmal ausfüllen. Danach passt jeder Post zu eurer Firma und zu deiner Stimme.')),
     h('div', { class: 'grid' },
       area('p-was', 'Was macht ihr?', state.profil.was, 3, (v) => { state.profil.was = v; dirty.profil = true; }, 'z. B. IT-Infrastruktur und digitale Arbeitsplätze'),
-      area('p-wen', 'Für wen?', state.profil.wen, 3, (v) => { state.profil.wen = v; dirty.profil = true; }, 'z. B. mittelständische Firmen ohne große IT-Abteilung'),
+      area('p-wen', 'Für wen?', state.profil.wen, 3, (v) => { state.profil.wen = v; dirty.profil = true; }, 'z. B. mittelständische Firmen ohne grosse IT-Abteilung'),
       area('p-tabu', 'Wörter und Themen, die tabu sind', state.profil.tabu, 3, (v) => { state.profil.tabu = v; dirty.profil = true; }, 'z. B. „disruptiv“, Kundennamen ohne Freigabe'),
       area('p-stil', 'Dein Stil: zwei, drei eigene Texte einfügen', state.stil, 3, (v) => { state.stil = v; dirty.stil = true; }, 'Mails, alte Posts oder Blogtexte von dir')),
     h('p', { class: 'dim' }, store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),

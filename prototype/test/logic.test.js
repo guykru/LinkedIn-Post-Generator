@@ -86,3 +86,14 @@ test('extractJson findet JSON in umgebendem Text', () => {
   assert.throws(() => L.extractJson('kein json'));
   assert.throws(() => L.extractJson('{kaputt}'));
 });
+
+test('ohneEszett ersetzt Eszett überall durch ss', () => {
+  assert.equal(L.ohneEszett('hei\u00dft gro\u00df, STRA\u1e9eE'), 'heisst gross, STRASSE');
+  assert.deepEqual(L.ohneEszett({ a: ['Stra\u00dfe', 3], b: { c: 'Ma\u00df' }, d: null }), { a: ['Strasse', 3], b: { c: 'Mass' }, d: null });
+});
+
+test('Aufträge an die KI enthalten kein Eszett und verlangen Schweizer Rechtschreibung', () => {
+  const p = L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [] });
+  assert.ok(p.includes('Schweizer Rechtschreibung'));
+  for (const q of [p, L.buildQuestionsPrompt({ stichworte: 'x', ton: 'Lustig', branche: 'IT', profil: {} }), L.buildTopicsPrompt({ branche: 'IT', heute: '2026-12-18' }), L.buildRefinePrompt({ text: 'x', wunsch: 'Kürzer', profil: {} })]) assert.ok(!q.includes('\u00df'));
+});

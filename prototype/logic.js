@@ -30,8 +30,9 @@ const HANDWERK = [
   'Handwerk für LinkedIn:',
   '- Der erste Satz muss allein stehen können und neugierig machen.',
   '- Kurze Absätze mit Leerzeilen, keine Überschriften, kein Markdown, keine Sternchen.',
-  '- Höchstens drei Hashtags am Ende, keine Emojis, außer der Ton ist Lustig, dann höchstens eines.',
+  '- Höchstens drei Hashtags am Ende, keine Emojis, ausser der Ton ist Lustig, dann höchstens eines.',
   '- Keine Werbefloskeln wie „Gamechanger“, „in der heutigen schnelllebigen Welt“, „Lass uns vernetzen“.',
+  '- Schweizer Rechtschreibung: Verwende nie das Zeichen Eszett, schreibe immer „ss“ (heisst, gross, Strasse).',
   '- Schreibe auf Deutsch, in der Du-Form gegenüber Lesern, aus Sicht eines Technikers, nicht eines Verkäufers.',
   '- Ende mit einer echten Frage oder einem klaren Schlusssatz, nicht mit einem Verkaufsaufruf.',
 ].join('\n');
@@ -192,4 +193,12 @@ export function extractJson(text) {
   } catch {
     throw new Error('Die Antwort war nicht lesbar.');
   }
+}
+
+// Schweizer Rechtschreibung: ersetzt jedes Eszett durch ss, auch tief in Objekten und Listen.
+export function ohneEszett(value) {
+  if (typeof value === 'string') return value.replace(/\u00df/g, 'ss').replace(/\u1e9e/g, 'SS');
+  if (Array.isArray(value)) return value.map(ohneEszett);
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ohneEszett(v)]));
+  return value;
 }
