@@ -4,10 +4,13 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { ENTWUERFE, pruefungFuer } from './daten.js';
-import { frageClaude } from '../prototype/claude-auftrag.js';
+import { ENTWUERFE, bereinigt, pruefungFuer } from './daten.js';
+import { KI_INTERN, MODELLE, kiVorgaben, kostenUsd, monatVon, monatsstand } from './verbrauch.js';
+import { PIN_FORM } from './pin.js';
 
 const MAX_BODY = 100_000;
+const MAX_FORTSETZUNGEN = 5;
+const EFFORT = { quick: 'low', default: 'medium', complex: 'high' };
 const JS = 'text/javascript; charset=utf-8';
 const SEITE = new URL('../prototype/', import.meta.url);
 const DATEIEN = {
@@ -30,12 +33,47 @@ class Meldung extends Error {
 
 function uebersetze(e) {
   if (e instanceof Meldung) return e;
-  if (e && (e.code === 'abgelehnt' || e.code === 'zu_lang')) return new Meldung(e.code, e.message);
   if (e instanceof Anthropic.AuthenticationError) return new Meldung('schluessel_ungueltig', 'Der Anthropic-API-Schlüssel ist ungültig. Hinterlege in den Einstellungen einen gültigen.', 400);
   if (e instanceof Anthropic.RateLimitError) return new Meldung('api_limit', 'Das Limit der Anthropic-Schnittstelle ist erreicht. Versuche es in ein paar Minuten noch einmal.');
   if (e instanceof Anthropic.APIError && e.status === 402) return new Meldung('guthaben', 'Das Anthropic-Konto hat kein Guthaben mehr. Lade es in der Anthropic Console unter Billing auf.');
   if (e instanceof Anthropic.APIConnectionError) return new Meldung('keine_verbindung', 'Der Server erreicht Anthropic gerade nicht. Prüfe die Internetverbindung.');
   return new Meldung('api_fehler', 'Claude hat gerade einen Fehler gemeldet. Versuche es noch einmal.');
+}
+
+// Nur der Text nach dem letzten Werkzeugschritt zählt, davor stehen höchstens Zwischenbemerkungen.
+function antwortText(content) {
+  const letzter = content.findLastIndex((b) => b.type === 'server_tool_use' || b.type.endsWith('_tool_result'));
+  return content.slice(letzter + 1).filter((b) => b.type === 'text').map((b) => b.text).join('');
+}
+
+// Liefert den Text und die verbrauchten Tokens. verbrauch wird auch bei einem Abbruch mittendrin gefüllt.
+async function frageClaude(client, { prompt, webSearch, modelTier }, modell, onDelta, signal, verbrauch) {
+  const params = {
+    model: modell, max_tokens: 32000,
+    output_config: { effort: EFFORT[modelTier] || 'medium' },
+    messages: [{ role: 'user', content: prompt }],
+  };
+  if (MODELLE[modell].ausweich) Object.assign(params, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
+  if (webSearch) params.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8 }];
+  const alles = [];
+  for (let i = 0; i <= MAX_FORTSETZUNGEN; i++) {
+    const stream = client.beta.messages.stream(params, { signal });
+    stream.on('text', onDelta);
+    const antwort = await stream.finalMessage();
+    const u = antwort.usage || {};
+    verbrauch.eingabe += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    verbrauch.ausgabe += u.output_tokens || 0;
+    alles.push(...antwort.content);
+    if (antwort.stop_reason === 'pause_turn') {
+      params.messages = [...params.messages, { role: 'assistant', content: antwort.content }];
+      if (antwort.container) params.container = antwort.container.id;
+      continue;
+    }
+    if (antwort.stop_reason === 'refusal') throw new Meldung('abgelehnt', 'Claude möchte dazu nichts schreiben. Formuliere die Stichworte anders.');
+    if (antwort.stop_reason === 'max_tokens') throw new Meldung('zu_lang', 'Die Antwort wurde zu lang und ist unvollständig. Versuche es noch einmal.');
+    return antwortText(alles);
+  }
+  throw new Meldung('zu_lang', 'Die Suche hat zu lange gedauert. Versuche es noch einmal.');
 }
 
 async function lies(req) {
@@ -50,7 +88,7 @@ async function lies(req) {
 
 // Liefert zwei Server mit derselben App: «oeffentlich» fürs Netz und «verwaltung» nur für den Rechner selbst.
 // Nur über «verwaltung» lässt sich der Schlüssel ändern, weil die App keine Anmeldung hat und http nicht verschlüsselt.
-export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, daten = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
+export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, daten = null, pin = null, hosts = [], maxProStunde = 60, jetzt = () => new Date(), log = console.error } = {}) {
   const erlaubt = new Set(['localhost', ...hosts]);
   let aufrufe = [];
 
@@ -79,21 +117,63 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     if (typeof body?.prompt !== 'string' || !body.prompt.trim()) throw new Meldung('ungueltig', 'Der Auftrag an Claude fehlt.', 400);
     const aktuell = ki.client;
     if (!aktuell) throw new Meldung('kein_schluessel', 'Auf dem Server ist noch kein Anthropic-API-Schlüssel hinterlegt. Ohne ihn kann die App keine Posts schreiben. Trag ihn unter «Einstellungen» ein.', 503);
+    const { modell, monatslimit } = kiEinstellung();
+    const monat = monatVon(jetzt());
+    if (monatslimit > 0 && daten && monatsstand(daten.verbrauch(monat)).kosten >= monatslimit) throw new Meldung('monatslimit', `Das Monatslimit von ${monatslimit.toFixed(2)} US-Dollar ist erreicht. Es lässt sich unter «Einstellungen» auf dem Rechner ändern, auf dem die App läuft.`, 429);
     pruefeLimit();
+    const verbrauch = { eingabe: 0, ausgabe: 0 };
     const abbruch = new AbortController();
     res.on('close', () => abbruch.abort());
     const sende = (o) => res.write(JSON.stringify(o) + '\n');
     res.writeHead(200, { ...KOPF, 'content-type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
     try {
-      sende({ text: await frageClaude((p, o) => aktuell.beta.messages.stream(p, o), body, (delta) => sende({ delta }), abbruch.signal) });
+      sende({ text: await frageClaude(aktuell, body, modell, (delta) => sende({ delta }), abbruch.signal, verbrauch) });
     } catch (e) {
       if (abbruch.signal.aborted) return;
       const m = uebersetze(e);
       log(`KI-Aufruf fehlgeschlagen: ${m.code}, Status ${e.status ?? '-'}, ${e.name}, Anfrage ${e.requestID ?? '-'}`);
       sende({ error: { code: m.code, message: m.message } });
+    } finally {
+      if (daten && (verbrauch.eingabe || verbrauch.ausgabe)) daten.zaehle(monat, modell, verbrauch.eingabe, verbrauch.ausgabe);
     }
     res.end();
+  }
+  const kiEinstellung = () => kiVorgaben(daten && daten.lies(KI_INTERN));
+  const antworte = (res, wert, kopf = {}) => { res.writeHead(200, { ...KOPF, 'content-type': 'application/json; charset=utf-8', ...kopf }); res.end(JSON.stringify(wert)); };
+  async function verbrauchRoute(req, res, lokal) {
+    if (req.method === 'PUT') {
+      if (!lokal) throw new Meldung('nur_lokal', 'Modell und Monatslimit lassen sich nur direkt auf dem Rechner ändern, auf dem die App läuft.', 403);
+      const w = await liesJson(req);
+      if (!daten) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
+      if (!w || !Object.hasOwn(MODELLE, w.modell) || typeof w.monatslimit !== 'number' || !(w.monatslimit >= 0 && w.monatslimit <= 100000)) throw new Meldung('ungueltig', 'Wähle ein Modell aus der Liste und ein Monatslimit zwischen 0 und 100000 US-Dollar. 0 heisst: kein Limit.', 400);
+      daten.setze(KI_INTERN, { modell: w.modell, monatslimit: Math.round(w.monatslimit * 100) / 100 });
+    } else if (req.method !== 'GET') throw new Meldung('methode', 'Nicht erlaubt.', 405);
+    const monat = monatVon(jetzt());
+    antworte(res, { monat, ...monatsstand(daten ? daten.verbrauch(monat) : []), ...kiEinstellung(), aenderbar: lokal,
+      modelle: Object.entries(MODELLE).map(([id, m]) => ({ id, name: m.name, hinweis: m.hinweis, eingabe: m.eingabe, ausgabe: m.ausgabe })) });
+  }
+  const pinZeichen = (req) => (/(?:^|;\s*)lpg_pin=([^;]+)/.exec(req.headers.cookie || '') || [])[1] || '';
+  const angemeldet = (req, lokal) => lokal || !pin || !pin.gesetzt() || pin.gueltig(pinZeichen(req));
+  async function pinRoute(req, res, lokal) {
+    if (!pin) return antworte(res, { gesetzt: false, angemeldet: true, aenderbar: false });
+    let kopf = {};
+    if (req.method === 'POST') {
+      const erg = pin.anmelden((await liesJson(req))?.pin);
+      if (erg.gesperrt) throw new Meldung('pin_pause', 'Zu viele falsche Versuche. Warte 15 Minuten und versuche es dann noch einmal.', 429);
+      if (!erg.zeichen) throw new Meldung('pin_falsch', 'Diese PIN stimmt nicht.', 403);
+      kopf = { 'set-cookie': `lpg_pin=${erg.zeichen}; Max-Age=${Math.floor(pin.dauer / 1000)}; Path=/; HttpOnly; SameSite=Strict` };
+      return antworte(res, { gesetzt: true, angemeldet: true, aenderbar: lokal }, kopf);
+    }
+    if (req.method === 'PUT' || req.method === 'DELETE') {
+      if (!lokal) throw new Meldung('nur_lokal', 'Die PIN lässt sich nur direkt auf dem Rechner ändern, auf dem die App läuft.', 403);
+      if (req.method === 'PUT') {
+        const wert = (await liesJson(req))?.pin;
+        if (typeof wert !== 'string' || !PIN_FORM.test(wert)) throw new Meldung('ungueltig', 'Die PIN besteht aus 4 bis 12 Ziffern.', 400);
+        await pin.setze(wert);
+      } else { pruefeHerkunft(req); await pin.entferne(); }
+    } else if (req.method !== 'GET') throw new Meldung('methode', 'Nicht erlaubt.', 405);
+    antworte(res, { gesetzt: pin.gesetzt(), angemeldet: angemeldet(req, lokal), aenderbar: lokal });
   }
   async function schluessel(req, res, lokal) {
     if (req.method !== 'GET') {
@@ -130,7 +210,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     else if (req.method === 'PUT' && passt) {
       const wert = await liesJson(req);
       if (!passt(wert)) throw new Meldung('ungueltig', 'Diese Daten lassen sich nicht speichern.', 400);
-      daten.setze(pfad, wert);
+      daten.setze(pfad, bereinigt(pfad, wert));
     } else if (req.method === 'DELETE' && passt) {
       pruefeHerkunft(req);
       daten.loesche(pfad);
@@ -141,7 +221,10 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
   async function behandle(req, res, lokal) {
     pruefeHost(req, lokal);
     const pfad = req.url.split('?')[0];
+    if (pfad === '/api/pin') return pinRoute(req, res, lokal);
+    if (pfad.startsWith('/api/') && pfad !== '/api/health' && !angemeldet(req, lokal)) throw new Meldung('pin_noetig', 'Diese App ist mit einer PIN geschützt.', 401);
     if (pfad === '/api/sample' && req.method === 'POST') return sample(req, res);
+    if (pfad === '/api/verbrauch') return verbrauchRoute(req, res, lokal);
     if (pfad === '/api/schluessel') return schluessel(req, res, lokal);
     if (pfad === '/api/aktualisierung') return update(req, res, lokal);
     if (pfad.startsWith('/api/daten/')) return gespeichertes(req, res, pfad.slice('/api/daten/'.length));

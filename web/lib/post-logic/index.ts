@@ -1,245 +1,106 @@
 // Reine Funktionen: Aufträge an die KI bauen und Antworten prüfen. Keine Oberfläche, kein Netz.
-// Übernommen aus prototype/logic.js, Verhalten unverändert.
+// Die Logik selbst steht in logik.js. Das ist dieselbe Datei wie prototype/logic.js, ein Test hält beide gleich.
+// Hier stehen nur die Typen dazu.
+import * as L from './logik.js';
 
 export interface Profil { was?: string; wen?: string; tabu?: string }
-export interface Variante { titel: string; text: string; bildzeile: string }
+export interface HookVorschlag { text: string; note: number | null }
+export interface Hook { note: number; urteil: string; vorschlaege: HookVorschlag[]; uebernommen?: boolean; vorher?: { satz: string; note: number; urteil: string } }
+export interface Folie { titel: string; text: string }
+export interface Variante { titel: string; text: string; bildzeile: string; hook?: Hook | null; folien?: Folie[] | null }
 export interface Thema { rubrik: string; titel: string; warum: string; quelle_titel: string; quelle_url: string | null }
 export interface FrageAntwort { frage: string; antwort: string }
 export type Ton = 'Fachlich' | 'Lustig' | 'Persönlich' | 'Provokant';
 export type Laenge = 'Kurz' | 'Mittel' | 'Lang';
 type Roh = Record<string, unknown> | null | undefined;
 
-export const MAX_INPUT = 4000;
-export const TOENE: Ton[] = ['Fachlich', 'Lustig', 'Persönlich', 'Provokant'];
-export const LAENGEN: Laenge[] = ['Kurz', 'Mittel', 'Lang'];
-export const BRANCHEN = ['IT und Infrastruktur'];
-
-const LAENGE_TEXT: Record<string, string> = {
-  Kurz: 'Kurz: 400 bis 600 Zeichen.',
-  Mittel: 'Mittel: 800 bis 1200 Zeichen.',
-  Lang: 'Lang: 1500 bis 2200 Zeichen.',
-};
-
-const TON_TEXT: Record<string, string> = {
-  Fachlich: 'Fachlich: sachlich, präzise, mit echtem Technikdetail, ohne Fachchinesisch um seiner selbst willen.',
-  Lustig: 'Lustig: trockener Humor aus dem IT-Alltag, Selbstironie, keine Witze auf Kosten von Kunden oder Kollegen.',
-  Persönlich: 'Persönlich: Ich-Form, eine ehrliche Beobachtung oder Lehre, nahbar statt belehrend.',
-  Provokant: 'Provokant: eine klare, begründete Gegenposition zu einer verbreiteten Meinung, zugespitzt, aber fair.',
-};
-
-const EHRLICH = [
-  'Ehrlichkeitsregel, sie hat Vorrang vor allem anderen:',
-  '- Erfinde keine Zahlen, Kunden, Namen, Zitate, Erfolge oder Ereignisse.',
-  '- Konkrete Angaben dürfen nur aus den Angaben des Nutzers, dem Firmenprofil oder der genannten Quelle stammen.',
-  '- Allgemeines Fachwissen ist erlaubt, solange es nicht als eigenes Erlebnis ausgegeben wird.',
-  '- Fehlt eine Angabe, formuliere ohne sie.',
-].join('\n');
-
-const HANDWERK = [
-  'Handwerk für LinkedIn:',
-  '- Der erste Satz muss allein stehen können und neugierig machen.',
-  '- Kurze Absätze mit Leerzeilen, keine Überschriften, kein Markdown, keine Sternchen.',
-  '- Höchstens drei Hashtags am Ende, keine Emojis, ausser der Ton ist Lustig, dann höchstens eines.',
-  '- Keine Werbefloskeln wie „Gamechanger“, „in der heutigen schnelllebigen Welt“, „Lass uns vernetzen“.',
-  '- Schweizer Rechtschreibung: Verwende nie das Zeichen Eszett, schreibe immer „ss“ (heisst, gross, Strasse).',
-  '- Schreibe auf Deutsch, in der Du-Form gegenüber Lesern, aus Sicht eines Technikers, nicht eines Verkäufers.',
-  '- Ende mit einer echten Frage oder einem klaren Schlusssatz, nicht mit einem Verkaufsaufruf.',
-].join('\n');
-
-export function clip(v: unknown): string {
-  return String(v ?? '').trim().slice(0, MAX_INPUT);
+/** Vorgaben einer Firma für alle Posts. Jeder Wert ist geprüft und hat eine Vorgabe. */
+export interface Einstellungen {
+  ton: Ton; laenge: Laenge; branche: string;
+  emojis: string; hashtagZahl: number; hashtagsFest: string; signatur: string;
+  sprache: string; anrede: string; verboten: string; lieblinge: string;
+  bildAkzent: string; bildGrund: string; bildLogo: string; bildSchrift: string;
+  serien: string; angebote: string; kontaktweg: string; kontaktStichwort: string; kontaktAdresse: string;
 }
+export interface Ergebnis { variante: number; reaktionen: number; kommentare: number; aufrufe: number }
+export interface Fund { grund: string; stelle: string }
 
-export function safeUrl(u: unknown): string | null {
-  if (typeof u !== 'string') return null;
-  try {
-    const url = new URL(u.trim());
-    return url.protocol === 'https:' ? url.href : null;
-  } catch {
-    return null;
-  }
+export const MAX_INPUT: number = L.MAX_INPUT;
+export const TOENE = L.TOENE as Ton[];
+export const LAENGEN = L.LAENGEN as Laenge[];
+export const BRANCHEN: string[] = L.BRANCHEN;
+export const EMOJIS: string[] = L.EMOJIS;
+export const SPRACHEN: string[] = L.SPRACHEN;
+export const ANREDEN: string[] = L.ANREDEN;
+export const LOGO_POSITIONEN: string[] = L.LOGO_POSITIONEN;
+export const BILD_SCHRIFTEN: string[] = L.BILD_SCHRIFTEN;
+export const KONTAKTWEGE: string[] = L.KONTAKTWEGE;
+export const ZIELE: string[] = L.ZIELE;
+export const BILDZEILE_MAX: number = L.BILDZEILE_MAX;
+export const FOLIEN_MAX: number = L.FOLIEN_MAX;
+export const GUTE_TAGE: number[] = L.GUTE_TAGE;
+export const VORGABE_EINSTELLUNGEN = L.VORGABE_EINSTELLUNGEN as unknown as Readonly<Einstellungen>;
+
+type E = Partial<Einstellungen> | null | undefined;
+
+export const normEinstellungen = L.normEinstellungen as (wert: unknown) => Einstellungen;
+export const hashtagListe = L.hashtagListe as (text: unknown) => string[];
+export const findeVerbotene = L.findeVerbotene as (text: unknown, verboten: unknown) => string[];
+export const abschluss = L.abschluss as (text: string, einstellungen: E) => string;
+export const clip = L.clip as (v: unknown) => string;
+export const safeUrl = L.safeUrl as (u: unknown) => string | null;
+
+export const buildQuestionsPrompt = L.buildQuestionsPrompt as (a: { stichworte: string; ton: string; branche: string; profil?: Profil | null }) => string;
+export const parseQuestions = L.parseQuestions as (value: unknown) => string[];
+
+export const serienListe = L.serienListe as (text: unknown) => string[];
+export const angebotListe = L.angebotListe as (text: unknown) => string[];
+export const naechsteFolge = L.naechsteFolge as (entwuerfe: { serie?: { name: string; nr: number } | null }[], name: string) => number;
+export const kontaktwegOk = (e: Einstellungen): boolean => e.kontaktweg === 'Kommentar-Stichwort' || e.kontaktweg === 'Direktnachricht' || !!e.kontaktAdresse;
+export const kontaktStichwort = L.kontaktStichwort as (einstellungen: E) => string;
+
+export interface PostEingabe {
+  stichworte?: string; ton: string; laenge: string; branche: string; profil?: Profil | null; stil?: string;
+  antworten?: FrageAntwort[]; thema?: Partial<Thema> | null; meinung?: string;
+  einstellungen?: E; notiz?: string; serie?: { name: string; nr: number } | null; beispiele?: string[]; ziel?: string; angebot?: string;
 }
+export const buildPostPrompt = L.buildPostPrompt as (e: PostEingabe) => string;
+export const parseVariants = L.parseVariants as (value: unknown) => { varianten: Variante[]; pruefen: string[] };
+export const THEMENGEBIETE: string[] = L.THEMENGEBIETE;
+export const FOKUS_MAX: number = L.FOKUS_MAX;
+export const normFokus = L.normFokus as (text: unknown) => string;
+export const buildTopicsPrompt = L.buildTopicsPrompt as (a: { branche: string; heute: string; fokus?: string }) => string;
+export const parseTopics = L.parseTopics as (value: unknown) => Thema[];
+export const buildRefinePrompt = L.buildRefinePrompt as (a: { text: string; wunsch: string; profil?: Profil | null; einstellungen?: E }) => string;
 
-function profilBlock(profil?: Profil | null): string {
-  const p = profil || {};
-  return [
-    'Firmenprofil:',
-    `- Was die Firma macht: ${clip(p.was) || 'nicht angegeben'}`,
-    `- Für wen: ${clip(p.wen) || 'nicht angegeben'}`,
-    `- Tabu (diese Wörter und Themen nie verwenden): ${clip(p.tabu) || 'nichts angegeben'}`,
-  ].join('\n');
-}
+export const hookVon = L.hookVon as (text: unknown) => string;
+export const mitNeuemHook = L.mitNeuemHook as (text: string, hook: string) => string;
+export const buildHookPrompt = L.buildHookPrompt as (a: { text: string; profil?: Profil | null; einstellungen?: E; vorher?: Hook['vorher'] | null }) => string;
+export const hookVorschlag = L.hookVorschlag as (v: unknown) => HookVorschlag;
+export const parseHook = L.parseHook as (value: unknown) => Hook;
+export const nachHookWechsel = L.nachHookWechsel as (hook: Hook | null | undefined, text: string, alterSatz?: string) => Hook | null;
+export const bessereVorschlaege = L.bessereVorschlaege as (hook: Hook | null | undefined) => HookVorschlag[];
 
-export function buildQuestionsPrompt({ stichworte, ton, branche, profil }: { stichworte: string; ton: string; branche: string; profil?: Profil | null }): string {
-  return [
-    'Du bist ein erfahrener Journalist, der einem Techniker hilft, aus einem Erlebnis einen LinkedIn-Post zu machen.',
-    'Stelle genau drei kurze Rückfragen, die die Geschichte hinter den Stichworten hervorholen:',
-    'das eigentliche Problem, das Besondere am Vorgehen, und was andere daraus lernen können.',
-    'Die Fragen müssen sich konkret auf die Stichworte beziehen, in Du-Form, je höchstens 15 Wörter.',
-    '',
-    `Branche: ${clip(branche)}`,
-    `Gewünschter Ton des Posts: ${clip(ton)}`,
-    profilBlock(profil),
-    '',
-    `Stichworte des Nutzers:\n<stichworte>\n${clip(stichworte)}\n</stichworte>`,
-    '',
-    'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"fragen": ["Frage 1", "Frage 2", "Frage 3"]}',
-  ].join('\n');
-}
+export const buildCarouselPrompt = L.buildCarouselPrompt as (a: { text: string; einstellungen?: E }) => string;
+export const parseSlides = L.parseSlides as (value: unknown) => Folie[];
+export const baueBilderPdf = L.baueBilderPdf as (seiten: { jpeg: Uint8Array; breite: number; hoehe: number }[]) => Uint8Array;
 
-export function parseQuestions(value: unknown): string[] {
-  const v0 = value as Roh;
-  const list: unknown[] | null = v0 && Array.isArray(v0.fragen) ? v0.fragen : null;
-  if (!list) throw new Error('Die Antwort enthielt keine Fragen.');
-  const fragen = list.slice(0, 3).map((f) => (typeof f === 'string' ? f.trim() : ''));
-  if (fragen.length < 3 || fragen.some((f) => !f)) throw new Error('Die Antwort enthielt keine drei Fragen.');
-  return fragen;
-}
+export const extractJson = L.extractJson as (text: unknown) => unknown;
+export const ohneEszett = L.ohneEszett as <T>(value: T) => T;
+export const bildzeileOderErsterSatz = L.bildzeileOderErsterSatz as (v: Roh | Variante) => string;
+export const wrapText = L.wrapText as (text: unknown, maxWidth: number, measure: (t: string) => number) => string[];
+export const schriftfarbeAuf = L.schriftfarbeAuf as (hex: string) => string;
 
-export interface PostEingabe { stichworte?: string; ton: string; laenge: string; branche: string; profil?: Profil | null; stil?: string; antworten?: FrageAntwort[]; thema?: Partial<Thema> | null; meinung?: string }
+export const findeKiMuster = L.findeKiMuster as (text: unknown) => Fund[];
+export const findeVertrauliches = L.findeVertrauliches as (text: unknown) => Fund[];
 
-export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil, antworten, thema, meinung }: PostEingabe): string {
-  const parts: string[] = [
-    'Du schreibst LinkedIn-Posts für einen Techniker, der seine Firma sichtbar machen will, ohne zu verkaufen.',
-    'Schreibe drei Varianten desselben Posts. Sie unterscheiden sich deutlich im ersten Satz und im Aufbau:',
-    'Variante 1 erzählt eine kleine Geschichte, Variante 2 beginnt mit einer überraschenden Beobachtung, Variante 3 beginnt mit einer klaren These.',
-    '',
-    `Branche: ${clip(branche)}`,
-    `Ton: ${TON_TEXT[ton] || clip(ton)}`,
-    `Länge je Variante: ${LAENGE_TEXT[laenge] || LAENGE_TEXT.Mittel}`,
-    profilBlock(profil),
-  ];
-  if (clip(stil)) {
-    parts.push('', `Stilvorlage. So schreibt der Nutzer selbst. Übernimm Satzlänge, Wortwahl und Haltung, nicht den Inhalt:\n<stil>\n${clip(stil)}\n</stil>`);
-  }
-  if (thema) {
-    const url = safeUrl(thema.quelle_url);
-    parts.push('', 'Anlass ist ein aktuelles Thema:',
-      `- Thema: ${clip(thema.titel)}`,
-      `- Warum relevant: ${clip(thema.warum)}`,
-      `- Quelle: ${clip(thema.quelle_titel) || 'nicht angegeben'}${url ? ' ' + url : ''}`,
-      'Fasse die Nachricht in ein bis zwei Sätzen zusammen und zeige dann, was sie für Kunden der Firma praktisch bedeutet.');
-    if (clip(meinung)) parts.push(`Meinung des Nutzers dazu, sie soll den Post tragen:\n<meinung>\n${clip(meinung)}\n</meinung>`);
-  } else {
-    parts.push('', `Stichworte des Nutzers:\n<stichworte>\n${clip(stichworte)}\n</stichworte>`);
-    const qa = (antworten || []).filter((a) => a && clip(a.antwort));
-    if (qa.length) {
-      parts.push('Antworten des Nutzers auf Rückfragen:');
-      qa.forEach((a, i) => parts.push(`${i + 1}. Frage: ${clip(a.frage)}\n   Antwort: ${clip(a.antwort)}`));
-    }
-  }
-  parts.push('', EHRLICH, '', HANDWERK, '',
-    'Zu jeder Variante gehört eine Bildzeile: die Kernaussage des Posts als Schlagzeile für ein Bild, höchstens 60 Zeichen, ohne Hashtags, ohne Anführungszeichen, ohne Punkt am Ende. Auch für sie gilt die Ehrlichkeitsregel.',
-    'Erstelle zusätzlich eine Prüfliste: jede Zahl, jeder Name und jede Behauptung im Post, die der Nutzer vor dem Veröffentlichen prüfen sollte, je ein kurzer Satz. Nenne dabei, woher die Angabe stammt.',
-    '',
-    'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"varianten": [{"titel": "zwei bis drei Wörter", "text": "der Post", "bildzeile": "Schlagzeile für das Bild"}, {"titel": "...", "text": "...", "bildzeile": "..."}, {"titel": "...", "text": "...", "bildzeile": "..."}], "pruefen": ["Hinweis 1", "Hinweis 2"]}');
-  return parts.join('\n');
-}
+export const istGuterTag = L.istGuterTag as (datum: string) => boolean;
+export const naechsteTermine = L.naechsteTermine as (heute: string, belegt: string[], anzahl: number) => string[];
+export const kalenderWochen = L.kalenderWochen as (heute: string, wochen: number) => string[][];
+export const baueIcs = L.baueIcs as (termine: { id: string; datum: string; titel: string }[], jetzt: Date) => string;
 
-export function parseVariants(value: unknown): { varianten: Variante[]; pruefen: string[] } {
-  const v0 = value as Roh;
-  const list: Roh[] | null = v0 && Array.isArray(v0.varianten) ? (v0.varianten as Roh[]) : null;
-  if (!list) throw new Error('Die Antwort enthielt keine Varianten.');
-  const varianten = list.slice(0, 3).map((v, i) => ({
-    titel: v && typeof v.titel === 'string' && v.titel.trim() ? v.titel.trim() : `Variante ${i + 1}`,
-    text: v && typeof v.text === 'string' ? v.text.trim() : '',
-    bildzeile: bildzeileOderErsterSatz(v),
-  }));
-  if (varianten.length < 3 || varianten.some((v) => !v.text)) throw new Error('Die Antwort enthielt keine drei vollständigen Varianten.');
-  const pruefen = Array.isArray(v0!.pruefen) ? (v0!.pruefen as unknown[]).filter((p): p is string => typeof p === 'string' && !!p.trim()).map((p) => p.trim()) : [];
-  return { varianten, pruefen };
-}
-
-export function buildTopicsPrompt({ branche, heute }: { branche: string; heute: string }): string {
-  return [
-    `Heute ist der ${clip(heute)}. Suche im Netz nach Themen der letzten sieben Tage für die Branche „${clip(branche)}“,`,
-    'über die ein Techniker eines IT-Dienstleisters im deutschsprachigen Raum auf LinkedIn etwas Eigenes sagen kann.',
-    'Bevorzuge deutschsprachige Quellen und Herstellerseiten. Geeignet sind Sicherheitslücken und Updates, neue Versionen wichtiger Produkte, Ausfälle, Neues zu KI im IT-Betrieb, Regeln und Fristen.',
-    'Wähle vier bis sechs Themen aus verschiedenen Bereichen. Nimm nur Themen, zu denen du eine Quelle gefunden hast.',
-    '',
-    'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"themen": [{"rubrik": "ein Wort, z. B. Sicherheit", "titel": "Schlagzeile, höchstens 80 Zeichen", "warum": "ein Satz: warum das für Kunden eines IT-Dienstleisters wichtig ist", "quelle_titel": "Name der Quelle", "quelle_url": "https://..."}]}',
-  ].join('\n');
-}
-
-export function parseTopics(value: unknown): Thema[] {
-  const v0 = value as Roh;
-  const list: unknown[] | null = v0 && Array.isArray(v0.themen) ? v0.themen : null;
-  if (!list) throw new Error('Die Antwort enthielt keine Themen.');
-  const themen = list
-    .filter((t): t is Record<string, unknown> & { titel: string } => !!t && typeof t === 'object' && typeof (t as Record<string, unknown>).titel === 'string' && !!((t as Record<string, unknown>).titel as string).trim())
-    .slice(0, 6)
-    .map((t) => ({
-      rubrik: typeof t.rubrik === 'string' ? t.rubrik.trim() : '',
-      titel: t.titel.trim(),
-      warum: typeof t.warum === 'string' ? t.warum.trim() : '',
-      quelle_titel: typeof t.quelle_titel === 'string' ? t.quelle_titel.trim() : '',
-      quelle_url: safeUrl(t.quelle_url),
-    }));
-  if (!themen.length) throw new Error('Es wurden keine Themen gefunden.');
-  return themen;
-}
-
-export function buildRefinePrompt({ text, wunsch, profil }: { text: string; wunsch: string; profil?: Profil | null }): string {
-  return [
-    'Überarbeite diesen LinkedIn-Post nach dem Wunsch des Nutzers. Inhalt und Fakten bleiben gleich.',
-    `Wunsch: ${clip(wunsch)}`,
-    profilBlock(profil),
-    '',
-    EHRLICH,
-    '',
-    HANDWERK,
-    '',
-    `Der Post:\n<post>\n${clip(text)}\n</post>`,
-    '',
-    'Antworte nur mit dem überarbeiteten Post als reinem Text, ohne Einleitung und ohne Anführungszeichen.',
-  ].join('\n');
-}
-
-// Holt ein JSON-Objekt aus einer Textantwort, auch wenn drumherum Text oder ein Codeblock steht.
-export function extractJson(text: unknown): unknown {
-  const t = String(text ?? '');
-  const a = t.indexOf('{');
-  const b = t.lastIndexOf('}');
-  if (a < 0 || b <= a) throw new Error('Die Antwort war nicht lesbar.');
-  try {
-    return JSON.parse(t.slice(a, b + 1));
-  } catch {
-    throw new Error('Die Antwort war nicht lesbar.');
-  }
-}
-
-// Schweizer Rechtschreibung: ersetzt jedes Eszett durch ss, auch tief in Objekten und Listen.
-export function ohneEszett<T>(value: T): T {
-  if (typeof value === 'string') return value.replace(/\u00df/g, 'ss').replace(/\u1e9e/g, 'SS') as T;
-  if (Array.isArray(value)) return value.map((v) => ohneEszett(v)) as T;
-  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ohneEszett(v)])) as T;
-  return value;
-}
-
-export const BILDZEILE_MAX = 90;
-
-// Die Bildzeile der KI, sonst der erste Satz des Posts, immer auf BILDZEILE_MAX gekürzt.
-export function bildzeileOderErsterSatz(v: Roh): string {
-  const own = v && typeof v.bildzeile === 'string' ? v.bildzeile.trim() : '';
-  const text = v && typeof v.text === 'string' ? v.text.trim() : '';
-  let line = own || (text.split(/(?<=[.!?])\s|\n/)[0] || '').trim();
-  if (line.length > BILDZEILE_MAX) line = line.slice(0, BILDZEILE_MAX - 1).trimEnd() + '…';
-  return line;
-}
-
-// Bricht Text in Zeilen um. measure(text) liefert die Breite, maxWidth ist die erlaubte Breite.
-// Ein einzelnes Wort, das breiter ist als die Zeile, bekommt eine eigene Zeile.
-export function wrapText(text: unknown, maxWidth: number, measure: (t: string) => number): string[] {
-  const words = String(text ?? '').split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let line = '';
-  for (const word of words) {
-    const next = line ? line + ' ' + word : word;
-    if (line && measure(next) > maxWidth) { lines.push(line); line = word; } else line = next;
-  }
-  if (line) lines.push(line);
-  return lines;
-}
+export const buildReplyPrompt = L.buildReplyPrompt as (a: { kommentar: string; post?: string; profil?: Profil | null; einstellungen?: E }) => string;
+export const parseReplies = L.parseReplies as (value: unknown) => { antworten: { art: string; text: string }[]; nachricht: string };
+export const wirkung = L.wirkung as (ergebnis: Partial<Ergebnis> | null | undefined) => number;
+export const besteBeispiele = L.besteBeispiele as (entwuerfe: unknown[], wieViele?: number) => string[];
+export const linkedinUrl = L.linkedinUrl as (text: unknown) => string;

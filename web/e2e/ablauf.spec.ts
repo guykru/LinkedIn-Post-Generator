@@ -148,3 +148,165 @@ test('Themen der Woche: Liste laden und Entwurf zum Thema schreiben', async ({ p
   await page.getByRole('button', { name: 'Entwurf schreiben' }).click();
   await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
 });
+
+test('Schreibvorgaben: Verwalter speichert Schlusszeile und Hashtags, der nächste Post endet damit, In LinkedIn öffnen', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => { (window as unknown as { __offen: string[] }).__offen = []; window.open = (u?: string | URL) => { (window as unknown as { __offen: string[] }).__offen.push(String(u)); return null; }; });
+  await page.goto('/einstellungen');
+  await page.getByLabel('Feste Schlusszeile').fill('Mehr auf flexunite.ch');
+  await page.getByLabel('Feste Hashtags der Firma').fill('#flexunite');
+  await page.getByRole('button', { name: 'Kurz', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen speichern' }).click();
+  await expect(page.getByText('Gespeichert. Die Vorgaben gelten')).toBeVisible();
+  const stand = await (await request.get(`${FAKE}/__zustand`)).json();
+  expect(stand.einstellungen).toMatchObject({ signatur: 'Mehr auf flexunite.ch', hashtagsFest: '#flexunite', laenge: 'Kurz' });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Kurz', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Deine Stichworte').fill('Citrix-Migration am Wochenende');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.locator('#post')).toContainText('Mehr auf flexunite.ch');
+  await expect(page.locator('#post')).toContainText('#flexunite');
+  await expect(page.getByRole('heading', { name: 'Klingt das nach KI?' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'In LinkedIn öffnen' }).click();
+  await expect(page.getByText('LinkedIn ist in einem neuen Tab offen')).toBeVisible();
+  const offen = await page.evaluate(() => (window as unknown as { __offen: string[] }).__offen);
+  expect(offen[0]).toMatch(/^https:\/\/www\.linkedin\.com\/feed\/\?shareActive=true&text=/);
+  expect(decodeURIComponent(offen[0])).toContain('Mehr auf flexunite.ch');
+});
+
+test('Schreibvorgaben: Mitglied sieht sie, kann sie aber nicht ändern', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), rolle: 'mitglied', einstellungen: { signatur: 'Gruss vom Team' } });
+  await anmelden(context);
+  await page.goto('/einstellungen');
+  await expect(page.getByLabel('Feste Schlusszeile')).toHaveValue('Gruss vom Team');
+  await expect(page.getByLabel('Feste Schlusszeile')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Einstellungen speichern' })).toHaveCount(0);
+});
+
+test('Themen mit Suchgebiet: Eigenes Thema verlangt einen Begriff, die Suche nennt das Gebiet', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/themen');
+  await page.getByRole('button', { name: 'Eigenes' }).click();
+  await page.getByRole('button', { name: 'Aktuelle Themen suchen' }).click();
+  await expect(page.getByText('Schreib ein Thema ins Feld')).toBeVisible();
+  await page.getByLabel('Eigenes Thema').fill('Backup');
+  await page.getByRole('button', { name: 'Aktuelle Themen suchen' }).click();
+  await expect(page.getByText(/Suchgebiet Backup/)).toBeVisible();
+  await page.getByRole('button', { name: 'Alles' }).click();
+  await page.getByRole('button', { name: 'Neu suchen' }).click();
+  await expect(page.getByText(/alle Gebiete/)).toBeVisible();
+});
+
+const ENTWURF = (nr: number, titel: string, mehr: Record<string, unknown> = {}) => ({
+  id: `33333333-3333-4333-8333-${String(nr).padStart(12, '0')}`, titel, erstellt: `2026-12-1${nr}T10:00:00Z`,
+  varianten: [{ titel: 'Geschichte', text: `${titel}. Montag lief alles.`, bildzeile: titel }], ...mehr,
+});
+
+async function dreiVarianten(page: import('@playwright/test').Page) {
+  await page.getByLabel('Deine Stichworte').fill('Citrix-Migration am Wochenende');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
+}
+
+test('Aus Ticket oder Notiz: ohne Rückfragen direkt zu den Varianten, Titel nennt die Notiz', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Ticket oder Notiz' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.getByText('Füg zuerst das Ticket')).toBeVisible();
+  await page.getByLabel('Ticket, Störungsnotiz oder Changelog').fill('Profil-Server voll, Anmeldung dauerte 4 Minuten, Ordner umgeleitet');
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
+  await page.goto('/entwuerfe');
+  await expect(page.getByRole('heading', { name: /^Aus Notiz: Profil-Server voll/ })).toBeVisible();
+});
+
+test('Anfragen gewinnen: ohne Angebot ein Hinweis, mit Angebot führt der Post zum Kommentar-Helfer mit Direktnachricht', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Anfragen gewinnen' }).click();
+  await expect(page.getByText('Die App erfindet keines.')).toBeVisible();
+
+  await zustand(request, { ...mitSchluessel(), einstellungen: { angebote: 'Checkliste für die Citrix-Migration', kontaktweg: 'Kommentar-Stichwort', kontaktStichwort: 'CHECKLISTE' } });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Anfragen gewinnen' }).click();
+  await expect(page.getByLabel('Was bietest du an?')).toHaveValue('Checkliste für die Citrix-Migration');
+  await expect(page.getByText('«CHECKLISTE» in die Kommentare')).toBeVisible();
+  await dreiVarianten(page);
+  await expect(page.getByRole('heading', { name: 'Wenn sich jemand meldet' })).toBeVisible();
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.getByRole('link', { name: 'Zum Kommentar-Helfer' }).click();
+  await expect(page.getByRole('heading', { name: 'Kommentar-Helfer' })).toBeVisible();
+  await expect(page.getByLabel('Zu welchem Post?')).not.toHaveValue('');
+  await page.getByLabel('Der Kommentar').fill('CHECKLISTE bitte!');
+  await page.getByRole('button', { name: 'Antworten vorschlagen' }).click();
+  await expect(page.getByText('Danke dir! Genau so war es.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Direktnachricht dazu' })).toBeVisible();
+  await page.getByRole('button', { name: 'Kopieren' }).last().click();
+  await expect(page.getByText('Nachricht kopiert.')).toBeVisible();
+});
+
+test('Hook-Check zeigt nur bessere Vorschläge, Übernehmen ersetzt die erste Zeile, Karussell als PDF', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/');
+  await dreiVarianten(page);
+  await page.getByRole('button', { name: 'Ersten Satz prüfen' }).click();
+  await expect(page.getByRole('img', { name: 'Note 6 von 10' })).toBeVisible();
+  await expect(page.getByText('Montag, 7 Uhr: kein Telefon klingelte')).toBeVisible();
+  await expect(page.getByText('Ein Satz ohne Gewinn.')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Übernehmen' }).click();
+  await expect(page.locator('#post')).toContainText('Montag, 7 Uhr: kein Telefon klingelte nach der Citrix-Migration.');
+  await expect(page.getByRole('img', { name: 'Note 8 von 10' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Karussell-PDF erstellen' }).click();
+  await expect(page.getByRole('heading', { name: 'Karussell mit 3 Folien' })).toBeVisible();
+  const [pdf] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'PDF herunterladen' }).click()]);
+  expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
+
+  await page.reload();
+  await expect(page.getByRole('img', { name: 'Note 8 von 10' })).toHaveCount(0);
+  await page.goto('/entwuerfe');
+  await page.getByRole('link', { name: 'Öffnen' }).click();
+  await expect(page.getByRole('img', { name: 'Note 8 von 10' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Karussell mit 3 Folien' })).toBeVisible();
+});
+
+test('Kalender: Entwurf einplanen, Outlook-Datei, als gepostet markieren, Ergebnis eintragen, Lernkarte', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), entwuerfe: [ENTWURF(1, 'Backup zurückgespielt'), ENTWURF(2, 'Profile aufgeräumt')] });
+  await anmelden(context);
+  await page.goto('/kalender');
+  await expect(page.getByRole('heading', { name: 'Redaktionskalender' })).toBeVisible();
+  await expect(page.getByText('Noch nichts geplant')).toBeVisible();
+  const zeile = page.locator('.plan li').filter({ hasText: 'Profile aufgeräumt' });
+  await zeile.getByRole('button', { name: /^Auf / }).click();
+  await expect(page.getByText(/«Profile aufgeräumt» ist für .* eingeplant\./)).toBeVisible();
+  await expect(page.locator('.kalender .eintrag', { hasText: 'Profile aufgeräumt' })).toBeVisible();
+  const [ics] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Erinnerungen für Outlook herunterladen' }).click()]);
+  expect(ics.suggestedFilename()).toBe('linkedin-posts.ics');
+
+  await page.reload();
+  await expect(page.getByText('1 geplant')).toBeVisible();
+  await page.getByRole('button', { name: 'Ist gepostet' }).click();
+  await expect(page.getByText('Als gepostet markiert.')).toBeVisible();
+
+  await page.goto('/entwuerfe');
+  await expect(page.getByText(/Profile aufgeräumt|gepostet/).first()).toBeVisible();
+  const karte = page.locator('.card').filter({ has: page.getByRole('heading', { name: 'Profile aufgeräumt' }) });
+  await expect(karte.getByText(/gepostet/)).toBeVisible();
+  await karte.getByRole('button', { name: 'Wie lief er?' }).click();
+  await karte.getByLabel('Reaktionen').fill('40');
+  await karte.getByLabel('Kommentare').fill('6');
+  await karte.getByRole('button', { name: 'Ergebnis speichern' }).click();
+  await expect(page.getByRole('heading', { name: 'Die App lernt aus 1 Post' })).toBeVisible();
+  await expect(karte.getByText('40 Reaktionen, 6 Kommentare')).toBeVisible();
+});

@@ -45,6 +45,14 @@
     entfernen: () => frage('api/schluessel', 'DELETE'),
     version: () => frage('api/aktualisierung', 'GET'),
     aktualisieren: () => frage('api/aktualisierung', 'POST'),
+    verbrauch: () => frage('api/verbrauch', 'GET'),
+    setzeKi: (wert) => frage('api/verbrauch', 'PUT', wert),
+    pin: {
+      status: () => frage('api/pin', 'GET'),
+      anmelden: (pin) => frage('api/pin', 'POST', { pin }),
+      setzen: (pin) => frage('api/pin', 'PUT', { pin }),
+      entfernen: () => frage('api/pin', 'DELETE'),
+    },
   };
 
   // Gleiche Form wie der Speicher in Claude, damit die App beide gleich benutzen kann

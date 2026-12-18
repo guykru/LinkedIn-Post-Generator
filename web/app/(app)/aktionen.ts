@@ -2,7 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMitgliedschaft, getUser, supabaseAufServer } from '@/lib/supabase/server';
-import { BILDZEILE_MAX, clip, ohneEszett, type Variante } from '@/lib/post-logic';
+import { BILDZEILE_MAX, clip, mitNeuemHook, nachHookWechsel, hookVon, normEinstellungen, ohneEszett, type Folie, type Variante } from '@/lib/post-logic';
 
 export type Meldung = { fehler: string | null; ok?: string | null };
 
@@ -83,4 +83,72 @@ export async function firmaVerlassen(): Promise<Meldung> {
   const { error } = await db.rpc('firma_verlassen');
   if (error) return { fehler: 'Das hat nicht geklappt. Der letzte Verwalter kann die Firma nicht verlassen.' };
   redirect('/');
+}
+
+/** Schreibvorgaben der Firma. Nur Verwalter. Jeder Wert wird geprüft, Unbekanntes fällt weg. */
+export async function einstellungenSpeichern(werte: Record<string, unknown>): Promise<Meldung> {
+  const m = await getMitgliedschaft();
+  if (!m || m.rolle !== 'verwalter') return { fehler: 'Das dürfen nur Verwalter.' };
+  const einstellungen = ohneEszett(normEinstellungen(werte));
+  const db = await supabaseAufServer();
+  const { error } = await db.from('firmenprofile').update({ einstellungen }).eq('firma_id', m.firmaId);
+  if (error) return { fehler: 'Die Einstellungen konnten nicht gespeichert werden.' };
+  revalidatePath('/einstellungen');
+  return { fehler: null, ok: 'Gespeichert. Die Vorgaben gelten ab dem nächsten Post für alle in eurer Firma.' };
+}
+
+const DATUM = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Plant einen eigenen Entwurf auf einen Tag oder nimmt den Termin weg (null). */
+export async function entwurfPlanen(id: string, datum: string | null): Promise<void> {
+  if (!UUID.test(id) || (datum !== null && !DATUM.test(datum))) return;
+  const db = await supabaseAufServer();
+  await db.from('entwuerfe').update({ geplant: datum }).eq('id', id);
+  revalidatePath('/kalender'); revalidatePath('/entwuerfe');
+}
+
+export async function entwurfGepostet(id: string): Promise<void> {
+  if (!UUID.test(id)) return;
+  const db = await supabaseAufServer();
+  await db.from('entwuerfe').update({ gepostet: true }).eq('id', id);
+  revalidatePath('/kalender'); revalidatePath('/entwuerfe');
+}
+
+/** Wie der Post lief. Nur ganze Zahlen ab 0, die Variante 0 bis 2. Markiert den Entwurf als gepostet. */
+export async function ergebnisSpeichern(id: string, werte: { variante: unknown; reaktionen: unknown; kommentare: unknown; aufrufe: unknown }): Promise<Meldung> {
+  if (!UUID.test(id)) return { fehler: 'Diesen Entwurf gibt es nicht.' };
+  const zahl = (v: unknown) => Math.min(10_000_000, Math.max(0, Math.round(Number(v)) || 0));
+  const variante = [0, 1, 2].includes(Number(werte.variante)) ? Number(werte.variante) : 0;
+  const ergebnis = { variante, reaktionen: zahl(werte.reaktionen), kommentare: zahl(werte.kommentare), aufrufe: zahl(werte.aufrufe) };
+  const db = await supabaseAufServer();
+  const { error } = await db.from('entwuerfe').update({ ergebnis, gepostet: true }).eq('id', id);
+  if (error) return { fehler: 'Das Ergebnis konnte nicht gespeichert werden.' };
+  revalidatePath('/entwuerfe');
+  return { fehler: null, ok: 'Ergebnis gespeichert. Neue Posts orientieren sich an den Posts, die am besten gelaufen sind.' };
+}
+
+/** Ersetzt die erste Zeile durch einen Vorschlag aus dem Hook-Check und übernimmt dessen Note. */
+export async function hookUebernehmen(id: string, nr: number, vorschlag: string): Promise<Variante | null> {
+  if (!UUID.test(id) || ![0, 1, 2].includes(nr)) return null;
+  const db = await supabaseAufServer();
+  const { data } = await db.from('entwuerfe').select('varianten').eq('id', id).maybeSingle();
+  const varianten = data?.varianten as Variante[] | undefined;
+  const v = varianten?.[nr];
+  if (!varianten || !v || !v.hook?.vorschlaege.some((x) => x.text === vorschlag)) return null;
+  const neu: Variante = { ...v, hook: nachHookWechsel(v.hook, vorschlag, hookVon(v.text)), text: mitNeuemHook(v.text, vorschlag) };
+  varianten[nr] = neu;
+  await db.from('entwuerfe').update({ varianten }).eq('id', id);
+  return neu;
+}
+
+/** Speichert von Hand angepasste Folien. */
+export async function folienSpeichern(id: string, nr: number, folien: Folie[]): Promise<void> {
+  if (!UUID.test(id) || ![0, 1, 2].includes(nr) || !Array.isArray(folien)) return;
+  const sauber = folien.slice(0, 8).map((f) => ({ titel: ohneEszett(String(f?.titel ?? '')).slice(0, 70), text: ohneEszett(String(f?.text ?? '')).slice(0, 260) }));
+  const db = await supabaseAufServer();
+  const { data } = await db.from('entwuerfe').select('varianten').eq('id', id).maybeSingle();
+  const varianten = data?.varianten as Variante[] | undefined;
+  if (!varianten?.[nr]?.folien) return;
+  varianten[nr] = { ...varianten[nr], folien: sauber };
+  await db.from('entwuerfe').update({ varianten }).eq('id', id);
 }
