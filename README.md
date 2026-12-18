@@ -1,3 +1,5 @@
+<img src="branding/app-logo/logo.svg" alt="Logo des LinkedIn Post Generator" width="96">
+
 # LinkedIn Post Generator
 
 Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigenen Stichworten über ein kurzes Interview oder aus aktuellen Themen der Branche. Ton und Branche sind wählbar, zuerst IT. Gestaltet im Look von flexunite.
@@ -21,6 +23,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Eigenes App-Logo: das flexunite-X in einer Sprechblase |
 | 18.12.2026 | Bild zu jedem Post mit Logo und Farben von flexunite, mit Download |
 | 18.12.2026 | Schweizer Rechtschreibung: Oberfläche und Posts ohne ß |
 | 18.12.2026 | Prototyp (Stufe 0) läuft direkt in Claude: Interview, drei Varianten, aktuelle Themen, Firmenprofil, Entwürfe |

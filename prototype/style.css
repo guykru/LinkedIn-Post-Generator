@@ -21,9 +21,12 @@ main:focus { outline: none; }
 main { flex: 999 1 560px; min-width: 0; padding: 40px 48px 64px; }
 .col { max-width: 940px; display: flex; flex-direction: column; gap: 26px; }
 
-.logo { display: flex; align-items: center; font-weight: 800; font-size: 26px; letter-spacing: -.5px; }
-.logo svg { margin: 0 1px; }
-.tagline { margin: 4px 0 0; font-size: 14px; color: var(--dim); }
+.appicon { display: block; border-radius: 10px; }
+.appname { margin: 12px 0 2px; font-size: 20px; font-weight: 800; letter-spacing: -.3px; line-height: 1.2; }
+.logo { display: flex; align-items: center; font-weight: 800; font-size: 17px; letter-spacing: -.3px; }
+.logo svg { margin: 0 1px; width: 19px; height: 19px; }
+.logo .von { font-weight: 500; color: var(--dim); margin-right: 6px; letter-spacing: 0; }
+.tagline { margin: 8px 0 0; font-size: 14px; color: var(--dim); }
 .menu { display: flex; flex-direction: column; gap: 6px; }
 .menu button { text-align: left; min-height: 44px; padding: 10px 14px; border-radius: 4px; border: 1px solid transparent; background: transparent; color: var(--text); font-weight: 600; }
 .menu button[aria-current="page"] { background: #16210d; border-color: #2f4318; color: var(--green); }
