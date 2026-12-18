@@ -77,3 +77,10 @@ export async function einladungLoeschen(daten: FormData) {
   await db.from('einladungen').delete().eq('id', id);
   revalidatePath('/einstellungen');
 }
+
+export async function firmaVerlassen(): Promise<Meldung> {
+  const db = await supabaseAufServer();
+  const { error } = await db.rpc('firma_verlassen');
+  if (error) return { fehler: 'Das hat nicht geklappt. Der letzte Verwalter kann die Firma nicht verlassen.' };
+  redirect('/');
+}

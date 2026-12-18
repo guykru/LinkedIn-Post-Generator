@@ -20,11 +20,15 @@ export interface Daten {
   mitgliedschaft(): Promise<{ firmaId: string; rolle: Rolle } | null>;
   chiffre(): Promise<string | null>;
   profil(firmaId: string): Promise<{ profil: Profil; stil: string }>;
-  buchen(firmaId: string): Promise<{ erlaubt: boolean; posts: number; limit: number }>;
-  zuruecknehmen(firmaId: string): Promise<void>;
-  entwurfSpeichern(e: NeuerEntwurf, firmaId: string): Promise<string>;
+  buchen(firmaId: string): Promise<{ erlaubt: boolean; posts: number; limit: number; buchung: string | null }>;
+  /** Nimmt genau diese Buchung zurück, solange aus ihr kein Entwurf entstanden ist. */
+  zuruecknehmen(buchung: string): Promise<void>;
+  /** Speichert den Entwurf und löst dabei die Buchung ein. */
+  entwurfSpeichern(e: NeuerEntwurf, buchung: string): Promise<string>;
   entwurfLaden(id: string): Promise<GespeicherterEntwurf | null>;
-  entwurfAktualisieren(id: string, varianten: Variante[], ueberarbeitungen: number): Promise<void>;
+  /** Zählt eine Überarbeitung. false, wenn der Entwurf fehlt oder schon fünf Mal überarbeitet wurde. */
+  ueberarbeitungZaehlen(id: string): Promise<boolean>;
+  entwurfAktualisieren(id: string, varianten: Variante[]): Promise<void>;
   themenLaden(branche: string, woche: string): Promise<{ themen: unknown; ohne_suche: boolean } | null>;
   themenSpeichern(branche: string, woche: string, themen: Thema[], ohneSuche: boolean): Promise<void>;
   schluesselSetzen(chiffre: string, endung: string): Promise<void>;

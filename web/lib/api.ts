@@ -7,7 +7,7 @@ const NETZ: ApiFehler = { fehler: 'unbekannt', meldung: 'Die Verbindung hat nich
 async function fehlerAus(r: Response): Promise<ApiFehler> {
   try {
     const j = await r.json();
-    if (j && typeof j.meldung === 'string') return { fehler: String(j.fehler), meldung: j.meldung, link: typeof j.link === 'string' && j.link.startsWith('/') ? j.link : undefined };
+    if (j && typeof j.meldung === 'string') return { fehler: String(j.fehler), meldung: j.meldung, link: typeof j.link === 'string' && j.link.startsWith('/') && !j.link.startsWith('//') ? j.link : undefined };
   } catch { /* unten */ }
   return r.status === 401 ? { fehler: 'nicht_angemeldet', meldung: 'Du bist nicht mehr angemeldet. Lade die Seite neu.' } : NETZ;
 }

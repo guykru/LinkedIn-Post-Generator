@@ -1,6 +1,6 @@
 import { getMitgliedschaft, supabaseAufServer } from '@/lib/supabase/server';
 import { ladeStand } from '@/lib/stand';
-import { Einladen, Limit, Schluessel } from '@/components/einstellungen';
+import { Einladen, Limit, Schluessel, Verlassen } from '@/components/einstellungen';
 import { einladungLoeschen } from '../aktionen';
 
 export default async function Einstellungen() {
@@ -59,6 +59,7 @@ export default async function Einstellungen() {
           </div>
         </>
       )}
+      <Verlassen />
       <p className="stand">Stand {appStand}</p>
     </div>
   );

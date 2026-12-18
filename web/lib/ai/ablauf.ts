@@ -50,7 +50,7 @@ async function vorbereiten(u: Umfeld): Promise<Bereit> {
   if (!chiffre) return { ok: false, antwort: schluesselHinweis('kein_schluessel', m.rolle) };
   let schluessel: string;
   try {
-    schluessel = entschluesseln(chiffre, u.secret);
+    schluessel = entschluesseln(chiffre, u.secret, m.firmaId);
   } catch {
     return { ok: false, antwort: schluesselHinweis('kein_schluessel', m.rolle) };
   }
@@ -111,7 +111,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const { profil, stil } = await u.daten.profil(b.firmaId);
 
   const buchung = await u.daten.buchen(b.firmaId);
-  if (!buchung.erlaubt) {
+  if (!buchung.erlaubt || !buchung.buchung) {
     return fehler('monatslimit', `Du hast dein Monatslimit von ${buchung.limit} Posts erreicht. Ab dem ${naechsterMonatsbeginn(u.heute)} geht es weiter. Deine Entwürfe bleiben nutzbar.`);
   }
   let antwort: string;
@@ -121,7 +121,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
       maxTokens: 6000,
     });
   } catch (e) {
-    await u.daten.zuruecknehmen(b.firmaId);
+    await u.daten.zuruecknehmen(buchung.buchung);
     return kiFehler(e, b.rolle);
   }
   try {
@@ -130,17 +130,19 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
       titel: ohneEszett((thema?.titel || stichworte).slice(0, 120)), ton: g.ton, varianten, pruefen,
       quelle: thema ? { titel: ohneEszett(thema.quelle_titel ?? ''), url: thema.quelle_url ?? null } : null,
     };
-    const id = await u.daten.entwurfSpeichern(entwurf, b.firmaId);
+    const id = await u.daten.entwurfSpeichern(entwurf, buchung.buchung);
     return { status: 200, body: { id, varianten, pruefen } };
   } catch {
-    await u.daten.zuruecknehmen(b.firmaId);
+    await u.daten.zuruecknehmen(buchung.buchung);
     return UNLESBAR();
   }
 }
 
-/** Montag der laufenden Woche als JJJJ-MM-TT. */
+/** Montag der laufenden Woche als JJJJ-MM-TT, in Schweizer Zeit. */
 export function wochenbeginn(heute: Date): string {
-  const d = new Date(Date.UTC(heute.getUTCFullYear(), heute.getUTCMonth(), heute.getUTCDate()));
+  // Schweizer Zeit, wie die Datenbank beim Speichern prüft
+  const [j, m, t] = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' }).format(heute).split('-').map(Number);
+  const d = new Date(Date.UTC(j, m - 1, t));
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
@@ -197,6 +199,10 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
   const { profil } = await u.daten.profil(b.firmaId);
+  // Erst zählen, dann die KI rufen: so umgeht weder ein Abbruch noch eine gleichzeitige Anfrage die Grenze.
+  if (!(await u.daten.ueberarbeitungZaehlen(entwurf.id))) {
+    return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
+  }
   const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil }), maxTokens: 3000 })[Symbol.asyncIterator]();
   // Das erste Stück abwarten: Fehler wie ein ungültiger Schlüssel kommen so noch als saubere Fehlerantwort an.
   let erstes: IteratorResult<string>;
@@ -211,7 +217,7 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
     const neu = ganz.trim();
     if (!neu) return;
     const varianten = entwurf.varianten.map((v, i) => (i === nr ? { ...v, text: neu } : v));
-    await u.daten.entwurfAktualisieren(entwurf.id, varianten, entwurf.ueberarbeitungen + 1);
+    await u.daten.entwurfAktualisieren(entwurf.id, varianten);
   });
   return { status: 200, strom };
 }
@@ -219,6 +225,7 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
 export async function schluesselSetzen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const nein = await verwalter(u);
   if (nein) return nein;
+  const firmaId = (await u.daten.mitgliedschaft())!.firmaId;
   const roh = objekt(eingabe).schluessel;
   const schluessel = typeof roh === 'string' ? roh.trim() : '';
   if (!/^sk-ant-[A-Za-z0-9_-]{10,300}$/.test(schluessel)) return fehler('eingabe', 'Das sieht nicht nach einem Schlüssel von Anthropic aus. Er beginnt mit sk-ant-.');
@@ -230,7 +237,7 @@ export async function schluesselSetzen(u: Umfeld, eingabe: unknown): Promise<Ant
     return a;
   }
   const endung = schluessel.slice(-4);
-  await u.daten.schluesselSetzen(verschluesseln(schluessel, u.secret), endung);
+  await u.daten.schluesselSetzen(verschluesseln(schluessel, u.secret, firmaId), endung);
   return { status: 200, body: { endung } };
 }
 

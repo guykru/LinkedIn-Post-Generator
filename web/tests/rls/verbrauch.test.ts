@@ -6,7 +6,7 @@ let db: Client;
 let a1: string, a2: string, a3: string, b1: string, firmaA: string, firmaB: string;
 
 const buchen = (c: Client, wer: string, firma: string) =>
-  als(c, wer, () => c.query(`select * from verbrauch_buchen($1)`, [firma])).then((r) => r.rows[0]);
+  als(c, wer, () => c.query(`select erlaubt, posts, limit_pro_person from verbrauch_buchen($1)`, [firma])).then((r) => r.rows[0]);
 
 beforeAll(async () => {
   db = await frischeDatenbank();
@@ -61,12 +61,11 @@ test('buchen geht nur für die eigene Firma', async () => {
   await expect(buchen(db, a2, firmaB)).rejects.toThrow();
 });
 
-test('zurücknehmen senkt den Zähler um eins und nie unter null', async () => {
-  await als(db, a2, () => db.query(`select verbrauch_zuruecknehmen($1)`, [firmaA]));
+test('zurücknehmen mit der Kennung der Buchung senkt den Zähler um eins', async () => {
+  await db.query(`update verbrauch set posts = 1 where user_id = $1`, [a2]);
+  const b = (await als(db, a2, () => db.query(`select buchung from verbrauch_buchen($1)`, [firmaA]))).rows[0].buchung;
+  await als(db, a2, () => db.query(`select verbrauch_zuruecknehmen($1)`, [b]));
   expect(await buchen(db, a2, firmaA)).toEqual({ erlaubt: true, posts: 2, limit_pro_person: 2 });
-  await als(db, b1, () => db.query(`select verbrauch_zuruecknehmen($1)`, [firmaB]));
-  const r = await als(db, b1, () => db.query(`select posts from verbrauch`));
-  expect(r.rows.every((z) => z.posts >= 0)).toBe(true);
 });
 
 test('zehn gleichzeitige Buchungen bei Limit 3 ergeben genau drei erlaubte', async () => {

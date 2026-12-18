@@ -3,6 +3,7 @@ import { verschluesseln } from '../lib/crypto/keybox';
 import { TEST_SECRET } from '../playwright.config';
 
 const FAKE = 'http://localhost:54399';
+const FIRMA = '22222222-2222-4222-8222-222222222222';
 const SCHLUESSEL = 'sk-ant-api03-test-schluessel-wxyz';
 
 async function zustand(request: APIRequestContext, neu: Record<string, unknown>) {
@@ -21,7 +22,7 @@ async function anmelden(context: BrowserContext) {
   await context.addCookies([{ name: 'sb-localhost-auth-token', value: 'base64-' + b64(sitzung), domain: 'localhost', path: '/' }]);
 }
 
-const mitSchluessel = () => ({ chiffre: verschluesseln(SCHLUESSEL, TEST_SECRET) });
+const mitSchluessel = () => ({ chiffre: verschluesseln(SCHLUESSEL, TEST_SECRET, FIRMA) });
 
 test('ohne Anmeldung landet man auf der Anmeldeseite', async ({ page }) => {
   await page.goto('/');

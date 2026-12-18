@@ -31,7 +31,7 @@ jobs:
       - name: Sind die Zugangsdaten hinterlegt?
         id: bereit
         run: |
-          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ] || [ -z "$NEXT_PUBLIC_SUPABASE_URL" ]; then
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$SUPABASE_PROJECT_REF" ] || [ -z "$SUPABASE_DB_PASSWORD" ] || [ -z "$NEXT_PUBLIC_SUPABASE_URL" ] || [ -z "$NEXT_PUBLIC_SUPABASE_ANON_KEY" ] || [ -z "$DEPLOY_HOOK_URL" ]; then
             echo "::notice::Auslieferung übersprungen: Die Secrets aus docs/betrieb.md sind noch nicht hinterlegt."
             echo "ja=false" >> "$GITHUB_OUTPUT"
           else
@@ -45,21 +45,14 @@ jobs:
         if: steps.bereit.outputs.ja == 'true'
         id: stand
         run: echo "text=$(git rev-parse --short HEAD), $(TZ=Europe/Zurich date +%d.%m.%Y)" >> "$GITHUB_OUTPUT"
-      - uses: supabase/setup-cli@v1
-        if: steps.bereit.outputs.ja == 'true'
-      - name: Datenbank-Migrationen einspielen
-        if: steps.bereit.outputs.ja == 'true'
-        working-directory: web
-        run: |
-          supabase link --project-ref "$SUPABASE_PROJECT_REF"
-          supabase db push
       - uses: docker/login-action@v3
         if: steps.bereit.outputs.ja == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Abbild bauen und ablegen
+      # Erst bauen, dann die Datenbank ändern: scheitert der Bau, bleibt alles beim Alten.
+      - name: Abbild bauen
         if: steps.bereit.outputs.ja == 'true'
         run: |
           ABBILD="ghcr.io/$(echo "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')-web"
@@ -68,7 +61,18 @@ jobs:
             --build-arg NEXT_PUBLIC_SUPABASE_ANON_KEY="$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
             --build-arg NEXT_PUBLIC_APP_STAND="${{ steps.stand.outputs.text }}" \
             -t "$ABBILD:latest" -t "$ABBILD:${{ github.event.workflow_run.head_sha }}"
-          docker push --all-tags "$ABBILD"
+          echo "ABBILD=$ABBILD" >> "$GITHUB_ENV"
+      - uses: supabase/setup-cli@v1
+        if: steps.bereit.outputs.ja == 'true'
+      - name: Datenbank-Migrationen einspielen
+        if: steps.bereit.outputs.ja == 'true'
+        working-directory: web
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push
+      - name: Abbild ablegen
+        if: steps.bereit.outputs.ja == 'true'
+        run: docker push --all-tags "$ABBILD"
       - name: Hosting anstossen
-        if: steps.bereit.outputs.ja == 'true' && env.DEPLOY_HOOK_URL != ''
+        if: steps.bereit.outputs.ja == 'true'
         run: curl --fail --silent --show-error -X POST "$DEPLOY_HOOK_URL" > /dev/null

@@ -4,6 +4,7 @@ import { verschluesseln } from '../lib/crypto/keybox';
 import { TEST_SECRET } from '../playwright.config';
 
 const FAKE = 'http://localhost:54399';
+const FIRMA = '22222222-2222-4222-8222-222222222222';
 const ZIEL = process.env.BILDER_ZIEL ?? '../docs/images';
 
 async function anmelden(context: BrowserContext) {
@@ -17,7 +18,7 @@ async function anmelden(context: BrowserContext) {
 test.skip(!process.env.BILDER, 'nur mit BILDER=1');
 
 test('Bilder der Web-App', async ({ browser, request }) => {
-  await request.post(`${FAKE}/__zustand`, { data: { chiffre: verschluesseln('sk-ant-api03-test-schluessel-wxyz', TEST_SECRET), posts: 11 } });
+  await request.post(`${FAKE}/__zustand`, { data: { chiffre: verschluesseln('sk-ant-api03-test-schluessel-wxyz', TEST_SECRET, FIRMA), posts: 11 } });
   const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: Number(process.env.BILDER_SCHARF ?? 2) });
   const page = await context.newPage();
   await page.goto('/anmelden');

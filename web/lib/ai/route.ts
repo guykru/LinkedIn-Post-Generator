@@ -27,6 +27,9 @@ function alsResponse(a: Antwort): Response {
         steuerung.error(new Error('abgebrochen'));
       }
     },
+    async cancel() {
+      try { await teile.return?.(); } catch { /* schon beendet */ }
+    },
   });
   return new Response(strom, { status: 200, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
 }

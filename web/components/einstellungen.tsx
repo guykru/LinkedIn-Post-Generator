@@ -2,7 +2,7 @@
 import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ruf, type ApiFehler } from '@/lib/api';
-import { einladen, type Meldung } from '@/app/(app)/aktionen';
+import { einladen, firmaVerlassen, type Meldung } from '@/app/(app)/aktionen';
 import { Status } from './status';
 
 export function Schluessel({ endung }: { endung: string | null }) {
@@ -100,5 +100,25 @@ export function Einladen() {
       {stand.ok && <p className="ok" role="status">{stand.ok}</p>}
       <div className="row"><button className="btn small" disabled={laeuft}>Einladen</button></div>
     </form>
+  );
+}
+
+export function Verlassen() {
+  const [stand, aktion, laeuft] = useActionState<Meldung, FormData>(firmaVerlassen, { fehler: null });
+  const [sicher, setSicher] = useState(false);
+  return (
+    <div className="card">
+      <h2>Firma verlassen</h2>
+      <p className="small">Du gehörst danach zu keiner Firma mehr und kannst eine eigene anlegen oder eine andere Einladung annehmen. Deine Entwürfe in dieser Firma werden gelöscht.</p>
+      {stand.fehler && <p className="fehler" role="alert">{stand.fehler}</p>}
+      {sicher ? (
+        <form action={aktion} className="row">
+          <button className="btn small" disabled={laeuft}>Ja, Firma verlassen</button>
+          <button type="button" className="btn small" onClick={() => setSicher(false)}>Abbrechen</button>
+        </form>
+      ) : (
+        <div className="row"><button type="button" className="btn small" onClick={() => setSicher(true)}>Firma verlassen</button></div>
+      )}
+    </div>
   );
 }

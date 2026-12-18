@@ -34,26 +34,28 @@ export async function supabaseDaten(): Promise<Daten> {
       return { profil: { was: p?.was ?? '', wen: p?.wen ?? '', tabu: p?.tabu ?? '' }, stil: s?.stil ?? '' };
     },
     async buchen(firmaId) {
-      const zeilen = pruefe(await db.rpc('verbrauch_buchen', { p_firma: firmaId })) as { erlaubt: boolean; posts: number; limit_pro_person: number }[];
+      const zeilen = pruefe(await db.rpc('verbrauch_buchen', { p_firma: firmaId })) as { erlaubt: boolean; posts: number; limit_pro_person: number; buchung: string | null }[];
       const z = zeilen[0];
-      return { erlaubt: z.erlaubt, posts: z.posts, limit: z.limit_pro_person };
+      return { erlaubt: z.erlaubt, posts: z.posts, limit: z.limit_pro_person, buchung: z.buchung };
     },
-    async zuruecknehmen(firmaId) {
-      pruefe(await db.rpc('verbrauch_zuruecknehmen', { p_firma: firmaId }));
+    async zuruecknehmen(buchung) {
+      pruefe(await db.rpc('verbrauch_zuruecknehmen', { p_buchung: buchung }));
     },
-    async entwurfSpeichern(e, firmaId) {
-      const z = pruefe(await db.from('entwuerfe')
-        .insert({ user_id: user!.id, firma_id: firmaId, titel: e.titel, ton: e.ton, varianten: e.varianten, pruefen: e.pruefen, quelle: e.quelle })
-        .select('id').single());
-      return z!.id as string;
+    async entwurfSpeichern(e, buchung) {
+      return pruefe(await db.rpc('entwurf_speichern', {
+        p_buchung: buchung, p_titel: e.titel, p_ton: e.ton, p_varianten: e.varianten, p_pruefen: e.pruefen, p_quelle: e.quelle,
+      })) as string;
     },
     async entwurfLaden(id) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
       const z = pruefe(await db.from('entwuerfe').select('id, titel, ton, varianten, pruefen, quelle, ueberarbeitungen').eq('id', id).maybeSingle());
       return (z as GespeicherterEntwurf | null) ?? null;
     },
-    async entwurfAktualisieren(id, varianten: Variante[], ueberarbeitungen) {
-      pruefe(await db.from('entwuerfe').update({ varianten, ueberarbeitungen }).eq('id', id));
+    async ueberarbeitungZaehlen(id) {
+      return pruefe(await db.rpc('ueberarbeitung_zaehlen', { p_entwurf: id })) === true;
+    },
+    async entwurfAktualisieren(id, varianten: Variante[]) {
+      pruefe(await db.from('entwuerfe').update({ varianten }).eq('id', id));
     },
     async themenLaden(branche, woche) {
       return pruefe(await db.from('themen').select('themen, ohne_suche').eq('branche', branche).eq('woche', woche).maybeSingle());

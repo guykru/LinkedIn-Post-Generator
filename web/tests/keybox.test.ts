@@ -39,3 +39,10 @@ test('Secret mit falscher Länge wird abgelehnt, ohne es in der Meldung zu nenne
   expect(() => verschluesseln(klartext, 'zukurz')).toThrow(/KEY_ENCRYPTION_SECRET/);
   try { verschluesseln(klartext, 'zukurz'); } catch (e) { expect(String(e)).not.toContain('zukurz'); }
 });
+
+test('die Chiffre ist an die Firma gebunden: in einer anderen Firma lässt sie sich nicht entschlüsseln', () => {
+  const c = verschluesseln(klartext, secret, 'firma-a');
+  expect(entschluesseln(c, secret, 'firma-a')).toBe(klartext);
+  expect(() => entschluesseln(c, secret, 'firma-b')).toThrow();
+  expect(() => entschluesseln(c, secret)).toThrow();
+});

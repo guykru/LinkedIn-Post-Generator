@@ -14,8 +14,8 @@ beforeAll(async () => {
   firmaB = (await als(db, b1, () => db.query(`select firma_anlegen('Firma B') as id`))).rows[0].id;
   await als(db, a1, () => db.query(`insert into einladungen (firma_id, email, rolle) values ($1, 'A2@a.example', 'mitglied')`, [firmaA]));
   await als(db, a2, () => db.query(`select einladung_einloesen()`));
-  entwurfA1 = (await als(db, a1, () => db.query(
-    `insert into entwuerfe (user_id, firma_id, titel, ton, varianten, pruefen) values ($1, $2, 'T', 'Fachlich', '[]', '[]') returning id`, [a1, firmaA]))).rows[0].id;
+  entwurfA1 = (await db.query(
+    `insert into entwuerfe (user_id, firma_id, titel, ton, varianten, pruefen) values ($1, $2, 'T', 'Fachlich', '[]', '[]') returning id`, [a1, firmaA])).rows[0].id;
 });
 afterAll(async () => { await db?.end(); });
 
@@ -41,7 +41,7 @@ test('Mitglied liest keine Entwürfe eines Kollegen', async () => {
 });
 
 test('Mitglied ändert keinen Entwurf eines Kollegen', async () => {
-  const r = await als(db, a2, () => db.query(`update entwuerfe set titel = 'gekapert' where id = $1`, [entwurfA1]));
+  const r = await als(db, a2, () => db.query(`update entwuerfe set varianten = '["gekapert"]' where id = $1`, [entwurfA1]));
   expect(r.rowCount).toBe(0);
 });
 

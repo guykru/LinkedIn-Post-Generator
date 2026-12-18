@@ -23,6 +23,7 @@ function zuruecksetzen(neu = {}) {
       einladungen: [],
     },
     chiffre: neu.chiffre ?? null,
+    buchungen: new Map(),
     ...('ki' in neu ? { ki: neu.ki } : {}),
   };
 }
@@ -61,11 +62,32 @@ const RPC = {
   limit_setzen: (a) => { z.tabellen.firmenschluessel_info[0].limit_pro_person = a.p_limit; return null; },
   verbrauch_buchen: () => {
     const v = z.tabellen.verbrauch[0], limit = z.tabellen.firmenschluessel_info[0].limit_pro_person;
-    if (v.posts >= limit) return [{ erlaubt: false, posts: v.posts, limit_pro_person: limit }];
+    if (v.posts >= limit) return [{ erlaubt: false, posts: v.posts, limit_pro_person: limit, buchung: null }];
     v.posts += 1;
-    return [{ erlaubt: true, posts: v.posts, limit_pro_person: limit }];
+    const buchung = `55555555-5555-4555-8555-${String(z.buchungen.size + 1).padStart(12, '0')}`;
+    z.buchungen.set(buchung, false);
+    return [{ erlaubt: true, posts: v.posts, limit_pro_person: limit, buchung }];
   },
-  verbrauch_zuruecknehmen: () => { const v = z.tabellen.verbrauch[0]; v.posts = Math.max(0, v.posts - 1); return null; },
+  verbrauch_zuruecknehmen: (a) => {
+    if (z.buchungen.get(a.p_buchung) !== false) return null;
+    z.buchungen.delete(a.p_buchung);
+    const v = z.tabellen.verbrauch[0]; v.posts = Math.max(0, v.posts - 1); return null;
+  },
+  entwurf_speichern: (a) => {
+    if (z.buchungen.get(a.p_buchung) !== false) return { __fehler: 'keine gültige Buchung' };
+    z.buchungen.set(a.p_buchung, true);
+    const t = z.tabellen.entwuerfe;
+    const id = `33333333-3333-4333-8333-${String(t.length + 1).padStart(12, '0')}`;
+    t.push({ id, user_id: USER.id, firma_id: FIRMA, titel: a.p_titel, ton: a.p_ton, varianten: a.p_varianten, pruefen: a.p_pruefen, quelle: a.p_quelle, ueberarbeitungen: 0, erstellt: '2026-12-18T10:00:00Z' });
+    return id;
+  },
+  ueberarbeitung_zaehlen: (a) => {
+    const e = z.tabellen.entwuerfe.find((x) => x.id === a.p_entwurf);
+    if (!e || e.ueberarbeitungen >= 5) return false;
+    e.ueberarbeitungen += 1;
+    return true;
+  },
+  firma_verlassen: () => null,
   mitglieder_uebersicht: () => [{ user_id: USER.id, email: USER.email, rolle: z.tabellen.mitglieder[0].rolle, posts: z.tabellen.verbrauch[0].posts }],
   themen_speichern: (a) => { z.tabellen.themen.push({ firma_id: FIRMA, branche: a.p_branche, woche: a.p_woche, themen: a.p_themen, ohne_suche: a.p_ohne_suche }); return null; },
   mein_stand: () => [{ posts: z.tabellen.verbrauch[0].posts, limit_pro_person: z.tabellen.firmenschluessel_info[0].limit_pro_person, endung: z.tabellen.firmenschluessel_info[0].endung }],
@@ -113,7 +135,9 @@ http.createServer(async (req, res) => {
   if (p.startsWith('/rest/v1/rpc/')) {
     const fn = RPC[p.slice('/rest/v1/rpc/'.length)];
     if (!fn) return json(res, 404, { message: 'unbekannte Funktion' });
-    return json(res, 200, fn(await lesen(req)));
+    const ergebnis = fn(await lesen(req));
+    if (ergebnis && ergebnis.__fehler) return json(res, 400, { message: ergebnis.__fehler });
+    return json(res, 200, ergebnis);
   }
   if (p.startsWith('/rest/v1/')) {
     const name = p.slice('/rest/v1/'.length);

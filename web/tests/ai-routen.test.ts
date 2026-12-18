@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { verschluesseln } from '@/lib/crypto/keybox';
+import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import * as ablauf from '@/lib/ai/ablauf';
 import type { Daten, Ki, Umfeld, GespeicherterEntwurf } from '@/lib/ai/typen';
 
@@ -29,6 +29,7 @@ let zustand: {
   kiAufrufe: { prompt: string; websuche?: boolean; schluessel: string }[];
   kiAntwort: string | Error;
   gespeicherterSchluessel: { chiffre: string; endung: string } | null;
+  buchungen: Map<string, { eingeloest: boolean }>;
 };
 
 function umfeld(): Umfeld {
@@ -38,16 +39,32 @@ function umfeld(): Umfeld {
     chiffre: async () => zustand.chiffre,
     profil: async () => ({ profil: { was: 'IT-Dienstleister', wen: 'KMU', tabu: '' }, stil: 'kurz und trocken' }),
     buchen: async () => {
-      if (zustand.posts >= zustand.limit) return { erlaubt: false, posts: zustand.posts, limit: zustand.limit };
+      if (zustand.posts >= zustand.limit) return { erlaubt: false, posts: zustand.posts, limit: zustand.limit, buchung: null };
       zustand.posts += 1;
-      return { erlaubt: true, posts: zustand.posts, limit: zustand.limit };
+      const buchung = `b${zustand.buchungen.size + 1}`;
+      zustand.buchungen.set(buchung, { eingeloest: false });
+      return { erlaubt: true, posts: zustand.posts, limit: zustand.limit, buchung };
     },
-    zuruecknehmen: async () => { zustand.posts = Math.max(0, zustand.posts - 1); },
-    entwurfSpeichern: async (e) => { const id = `e${zustand.entwuerfe.length + 1}`; zustand.entwuerfe.push({ ...e, id, ueberarbeitungen: 0 }); return id; },
+    zuruecknehmen: async (buchung) => {
+      const b = zustand.buchungen.get(buchung);
+      if (!b || b.eingeloest) return;
+      zustand.buchungen.delete(buchung);
+      zustand.posts = Math.max(0, zustand.posts - 1);
+    },
+    entwurfSpeichern: async (e, buchung) => {
+      const b = zustand.buchungen.get(buchung);
+      if (!b || b.eingeloest) throw new Error('keine gültige Buchung');
+      b.eingeloest = true;
+      const id = `e${zustand.entwuerfe.length + 1}`; zustand.entwuerfe.push({ ...e, id, ueberarbeitungen: 0 }); return id;
+    },
     entwurfLaden: async (id) => zustand.entwuerfe.find((e) => e.id === id) ?? null,
-    entwurfAktualisieren: async (id, varianten, ueberarbeitungen) => {
-      const e = zustand.entwuerfe.find((x) => x.id === id)!; e.varianten = varianten; e.ueberarbeitungen = ueberarbeitungen;
+    ueberarbeitungZaehlen: async (id) => {
+      const e = zustand.entwuerfe.find((x) => x.id === id);
+      if (!e || e.ueberarbeitungen >= 5) return false;
+      e.ueberarbeitungen += 1;
+      return true;
     },
+    entwurfAktualisieren: async (id, varianten) => { zustand.entwuerfe.find((x) => x.id === id)!.varianten = varianten; },
     themenLaden: async (branche, woche) => zustand.themen.get(branche + woche) ?? null,
     themenSpeichern: async (branche, woche, themen, ohneSuche) => { zustand.themen.set(branche + woche, { themen, ohne_suche: ohneSuche }); },
     schluesselSetzen: async (chiffre, endung) => { zustand.gespeicherterSchluessel = { chiffre, endung }; },
@@ -77,8 +94,8 @@ const eingabe = { stichworte: 'Backup-Test beim Kunden', ton: 'Fachlich', laenge
 
 beforeEach(() => {
   zustand = {
-    user: { id: 'u1', email: 'a@a.example' }, rolle: 'mitglied', chiffre: verschluesseln(SCHLUESSEL, SECRET),
-    posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null,
+    user: { id: 'u1', email: 'a@a.example' }, rolle: 'mitglied', chiffre: verschluesseln(SCHLUESSEL, SECRET, 'firma-1'),
+    posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(),
   };
 });
 
@@ -267,6 +284,31 @@ test('Schlüssel hinterlegen: nur Verwalter, Form geprüft, gegen die API geprü
   expect(zustand.gespeicherterSchluessel!.endung).toBe('wxyz');
   expect(zustand.gespeicherterSchluessel!.chiffre).not.toContain('sk-ant');
   expect(zustand.gespeicherterSchluessel!.chiffre.startsWith('v1.')).toBe(true);
+  expect(entschluesseln(zustand.gespeicherterSchluessel!.chiffre, SECRET, 'firma-1')).toBe(SCHLUESSEL);
+  expect(() => entschluesseln(zustand.gespeicherterSchluessel!.chiffre, SECRET, 'firma-2')).toThrow();
+});
+
+test('eine Chiffre, die für eine andere Firma erzeugt wurde, gilt nicht: kein Aufruf an die KI', async () => {
+  zustand.chiffre = verschluesseln(SCHLUESSEL, SECRET, 'firma-fremd');
+  const r = await ablauf.post(umfeld(), eingabe);
+  expect(r.status).toBe(400);
+  expect(r.body).toMatchObject({ fehler: 'kein_schluessel' });
+  expect(zustand.kiAufrufe).toHaveLength(0);
+});
+
+test('ueberarbeiten zählt vor dem Aufruf an die KI: ein abgebrochener Strom zählt trotzdem', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = 'Neuer Text, der nie zu Ende gelesen wird.';
+  const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' });
+  expect(r.status).toBe(200);
+  expect(zustand.entwuerfe[0].ueberarbeitungen).toBe(1);
+});
+
+test('nach einem gespeicherten Entwurf lässt sich die Buchung nicht mehr zurücknehmen', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  const [kennung] = [...zustand.buchungen.keys()];
+  await umfeld().daten.zuruecknehmen(kennung);
+  expect(zustand.posts).toBe(1);
 });
 
 test('Schlüssel entfernen und Limit setzen: nur Verwalter, Limit nur ganze Zahl von 1 bis 1000', async () => {
