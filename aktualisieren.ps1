@@ -1,4 +1,4 @@
-﻿# Holt den neuesten Stand von GitHub (Zweig main) und baut die App nur dann neu, wenn es etwas Neues gibt.
+﻿# Holt den neuesten geprüften Stand von GitHub (Zweig main) und baut die App nur dann neu, wenn es etwas Neues gibt.
 # Startet die neue Fassung nicht sauber, läuft danach wieder die alte.
 # Aufruf: powershell -ExecutionPolicy Bypass -File aktualisieren.ps1
 Set-Location $PSScriptRoot
@@ -31,14 +31,29 @@ if (git status --porcelain) { Abbruch 'Es gibt lokale Änderungen in diesem Ordn
 git fetch --quiet origin main
 if ($LASTEXITCODE) { Abbruch 'GitHub ist nicht erreichbar.' }
 $alt = git rev-parse HEAD
-$neu = git rev-parse origin/main
+
+# Nur einen Stand installieren, bei dem der Ablauf «Prüfen» auf GitHub bestanden hat.
+# So landet ein fehlerhafter Commit auf main nie auf diesem Rechner.
+$repo = (git remote get-url origin) -replace '^.*github\.com[:/]', '' -replace '\.git$', ''
+try {
+  $laeufe = Invoke-RestMethod -UseBasicParsing -TimeoutSec 30 -Headers @{ 'User-Agent' = 'linkedin-post-generator-aktualisierung' } `
+    -Uri "https://api.github.com/repos/$repo/actions/workflows/pruefen.yml/runs?branch=main&event=push&status=success&per_page=1"
+} catch { Abbruch 'GitHub meldet gerade nicht, welcher Stand geprüft ist. Es wurde nichts aktualisiert.' }
+$neu = "$($laeufe.workflow_runs[0].head_sha)"
+if (-not $neu) { Abbruch 'Auf GitHub gibt es noch keinen geprüften Stand. Es wurde nichts aktualisiert.' }
+git merge-base --is-ancestor $neu origin/main
+if ($LASTEXITCODE) { Abbruch 'Der geprüfte Stand gehört nicht zu main. Es wurde nichts aktualisiert.' }
+$ungeprueft = (git rev-parse origin/main) -ne $neu
 git merge-base --is-ancestor $neu $alt
-if ($LASTEXITCODE -eq 0) { Melde $false $true 'Du hast die neueste Version.'; Write-Output "Schon aktuell ($($alt.Substring(0, 7)))."; exit 0 }
+if ($LASTEXITCODE -eq 0) {
+  $text = if ($ungeprueft) { 'Du hast die neueste geprüfte Version. Eine neuere wird auf GitHub noch geprüft.' } else { 'Du hast die neueste Version.' }
+  Melde $false $true $text; Write-Output "Schon aktuell ($($alt.Substring(0, 7)))."; exit 0
+}
 
 $merker = Join-Path (git rev-parse --git-dir) 'fehlgeschlagene-aktualisierung'
 if ((Test-Path $merker) -and (Get-Content $merker) -eq $neu) { Abbruch "Stand $($neu.Substring(0, 7)) liess sich schon einmal nicht starten. Warte auf einen neueren Stand, oder lösche $merker für einen neuen Versuch." }
 
-git merge --ff-only --quiet origin/main
+git merge --ff-only --quiet $neu
 if ($LASTEXITCODE) { Abbruch 'Der lokale Stand weicht von GitHub ab. Es wurde nichts aktualisiert.' }
 Starte | Out-Host
 if ($LASTEXITCODE) {

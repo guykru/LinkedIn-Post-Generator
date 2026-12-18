@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { BILD_SCHRIFTEN, EMOJIS, KONTAKTWEGE, LAENGEN, LOGO_POSITIONEN, SPRACHEN, ANREDEN, TOENE, type Einstellungen } from '@/lib/post-logic';
+import { BILD_SCHRIFTEN, EMOJIS, KONTAKTWEGE, LAENGEN, LOGO_POSITIONEN, SPRACHEN, ANREDEN, TOENE, normEinstellungen, type Einstellungen } from '@/lib/post-logic';
 import { einstellungenSpeichern } from '@/app/(app)/aktionen';
 import { Chips } from './auswahl';
 import { Status } from './status';
@@ -18,7 +18,10 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
     setLaeuft('Die Einstellungen werden gespeichert'); setFehler(null); setHinweis(null);
     const r = await einstellungenSpeichern({ ...e });
     setLaeuft(null);
-    if (r.fehler) setFehler(r.fehler); else setHinweis(r.ok ?? null);
+    if (r.fehler) { setFehler(r.fehler); return; }
+    // Zeigen, was wirklich gespeichert ist: Der Server kürzt und bereinigt wie normEinstellungen
+    setE(normEinstellungen(e));
+    setHinweis(r.ok ?? null);
   }
   const text = (id: string, label: string, k: keyof Einstellungen, platz: string, hilfe?: string, max = 200) => (
     <div className="field">
@@ -67,8 +70,8 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       <div className="trenner" />
       {text('e-fest', 'Feste Hashtags der Firma', 'hashtagsFest', '#flexunite', 'Stehen unter jedem Post, zusätzlich zu den passenden.')}
       {text('e-signatur', 'Feste Schlusszeile', 'signatur', 'Mehr auf flexunite.ch', 'Steht am Ende jedes Posts, vor den Hashtags.')}
-      {text('e-verboten', 'Wörter, die nie vorkommen sollen', 'verboten', 'Synergie, Gamechanger', 'Mit Komma trennen. Die App warnt, wenn eines trotzdem im Text steht.', 600)}
-      {text('e-lieblinge', 'Begriffe, die ihr gerne verwendet', 'lieblinge', 'digitaler Arbeitsplatz', 'Claude verwendet sie, wo sie natürlich passen.', 600)}
+      {text('e-verboten', 'Wörter, die nie vorkommen sollen', 'verboten', 'Synergie, Gamechanger', 'Mit Komma trennen. Die App warnt, wenn eines trotzdem im Text steht.', 400)}
+      {text('e-lieblinge', 'Begriffe, die ihr gerne verwendet', 'lieblinge', 'digitaler Arbeitsplatz', 'Claude verwendet sie, wo sie natürlich passen.', 400)}
       <div className="trenner" />
       <div>
         <h2>Serien</h2>

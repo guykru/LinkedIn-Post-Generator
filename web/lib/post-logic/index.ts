@@ -55,7 +55,7 @@ export const parseQuestions = L.parseQuestions as (value: unknown) => string[];
 
 export const serienListe = L.serienListe as (text: unknown) => string[];
 export const angebotListe = L.angebotListe as (text: unknown) => string[];
-export const naechsteFolge = L.naechsteFolge as (entwuerfe: { serie?: { name: string; nr: number } | null }[], name: string) => number;
+export const naechsteFolge = L.naechsteFolge as (entwuerfe: { serie?: { name: string; nr: number } | null; gepostet?: boolean }[], name: string) => number;
 export const kontaktwegOk = (e: Einstellungen): boolean => e.kontaktweg === 'Kommentar-Stichwort' || e.kontaktweg === 'Direktnachricht' || !!e.kontaktAdresse;
 export const kontaktStichwort = L.kontaktStichwort as (einstellungen: E) => string;
 
@@ -99,7 +99,9 @@ export const naechsteTermine = L.naechsteTermine as (heute: string, belegt: stri
 export const kalenderWochen = L.kalenderWochen as (heute: string, wochen: number) => string[][];
 export const baueIcs = L.baueIcs as (termine: { id: string; datum: string; titel: string }[], jetzt: Date) => string;
 
-export const buildReplyPrompt = L.buildReplyPrompt as (a: { kommentar: string; post?: string; profil?: Profil | null; einstellungen?: E }) => string;
+export const buildReplyPrompt = L.buildReplyPrompt as (a: { kommentar: string; post?: string; profil?: Profil | null; einstellungen?: E; angebot?: string }) => string;
+export const gueltigerTermin = L.gueltigerTermin as (datum: string, heute: string) => string | null;
+export const enthaeltStichwort = L.enthaeltStichwort as (kommentar: string, wort: string) => boolean;
 export const parseReplies = L.parseReplies as (value: unknown) => { antworten: { art: string; text: string }[]; nachricht: string };
 export const wirkung = L.wirkung as (ergebnis: Partial<Ergebnis> | null | undefined) => number;
 export const besteBeispiele = L.besteBeispiele as (entwuerfe: unknown[], wieViele?: number) => string[];

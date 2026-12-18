@@ -149,9 +149,13 @@ export function abschluss(text, einstellungen) {
   if (NUR_HASHTAGS.test(zeilen.at(-1).trim())) { tags = zeilen.pop().trim(); while (zeilen.length && !zeilen.at(-1).trim()) zeilen.pop(); }
   let rumpf = zeilen.join('\n');
   if (e.signatur && !rumpf.includes(e.signatur)) rumpf += '\n\n' + e.signatur;
-  const vorhanden = tags.toLowerCase().split(/\s+/);
-  const fehlend = hashtagListe(e.hashtagsFest).slice(0, e.hashtagZahl).filter((t) => !vorhanden.includes(t.toLowerCase()));
-  tags = [tags, ...fehlend].filter(Boolean).join(' ');
+  // Feste Hashtags zuerst, danach die passenden der KI, zusammen höchstens so viele wie erlaubt.
+  // Schreibt die KI einen festen Hashtag schon selbst, bleibt ihre Schreibweise.
+  const vonKi = tags.split(/\s+/).filter(Boolean);
+  const klein = (t) => t.toLowerCase();
+  const fest = hashtagListe(e.hashtagsFest).map((t) => vonKi.find((k) => klein(k) === klein(t)) || t);
+  const alle = [...fest, ...vonKi.filter((k) => !fest.some((t) => klein(t) === klein(k)))].slice(0, e.hashtagZahl);
+  tags = alle.join(' ');
   return tags ? rumpf + '\n\n' + tags : rumpf;
 }
 
@@ -209,8 +213,9 @@ const zeilenListe = (text, max) => [...new Set(String(text ?? '').split('\n').ma
 export const serienListe = (text) => zeilenListe(text, 8);
 export const angebotListe = (text) => zeilenListe(text, 8);
 
+// Zählt nur gepostete Entwürfe: Wer zweimal erzeugt, ohne zu posten, bekommt zweimal dieselbe Folge.
 export function naechsteFolge(entwuerfe, name) {
-  return 1 + Math.max(0, ...(entwuerfe || []).filter((d) => d && d.serie && d.serie.name === name).map((d) => Number(d.serie.nr) || 0));
+  return 1 + Math.max(0, ...(entwuerfe || []).filter((d) => d && d.gepostet && d.serie && d.serie.name === name).map((d) => Number(d.serie.nr) || 0));
 }
 
 // Das Wort, das Leser in die Kommentare schreiben. Immer in Grossbuchstaben, ohne Sonderzeichen.
@@ -654,6 +659,28 @@ export const GUTE_TAGE = [2, 3, 4]; // Dienstag bis Donnerstag
 export const istGuterTag = (datum) => GUTE_TAGE.includes(new Date(alsZeit(datum)).getUTCDay());
 
 // Die nächsten freien Tage von Dienstag bis Donnerstag nach «heute»
+// Ein Datum aus dem Kalenderfeld, aber nur wenn es vollständig ist, frühestens heute und höchstens zwei Jahre voraus.
+// Beim Tippen des Jahres liefert der Browser Zwischenstände wie 0002-12-20, die sonst sofort eingeplant würden.
+export function gueltigerTermin(datum, heute) {
+  if (typeof datum !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(datum) || Number.isNaN(Date.parse(datum + 'T12:00:00Z'))) return null;
+  const grenze = String(Number(heute.slice(0, 4)) + 2) + heute.slice(4);
+  return datum >= heute && datum <= grenze ? datum : null;
+}
+
+// Nach dem Neuladen der Entwürfe: Das offene Ergebnis ersetzt seinen Eintrag in der Liste, damit Kalender und Ergebnis
+// dasselbe Objekt ändern. Termin, «gepostet» und Ergebnis kommen vom Server, der Text bleibt, wie er offen ist.
+export function offenesErgebnisAbgleichen(entwuerfe, offen) {
+  if (!offen || !offen.id) return entwuerfe;
+  const i = entwuerfe.findIndex((d) => d && d.id === offen.id);
+  if (i < 0) return entwuerfe;
+  for (const k of ['geplant', 'gepostet', 'ergebnis']) {
+    if (k in entwuerfe[i]) offen[k] = entwuerfe[i][k]; else delete offen[k];
+  }
+  const liste = entwuerfe.slice();
+  liste[i] = offen;
+  return liste;
+}
+
 export function naechsteTermine(heute, belegt, anzahl) {
   const voll = new Set(belegt || []); const termine = [];
   for (let t = alsZeit(heute) + TAG; termine.length < anzahl && t < alsZeit(heute) + 400 * TAG; t += TAG) {
@@ -684,15 +711,26 @@ export function baueIcs(termine, jetzt) {
 }
 
 // ---------- Kommentar-Helfer ----------
-export function buildReplyPrompt({ kommentar, post, profil, einstellungen }) {
+// Das Stichwort zählt nur als ganzes Wort: «informativ» ist keine Anfrage nach INFO.
+export function enthaeltStichwort(kommentar, wort) {
+  const w = String(wort || '').replace(/[^\p{L}\p{N}]/gu, '');
+  if (!w) return false;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'iu').test(String(kommentar ?? ''));
+}
+
+// angebot: das Angebot des Posts, unter dem der Kommentar steht. Nur Angebote aus den Einstellungen gelten.
+export function buildReplyPrompt({ kommentar, post, profil, einstellungen, angebot }) {
   const e = normEinstellungen(einstellungen);
-  const anfrage = e.kontaktweg === 'Kommentar-Stichwort' && !!e.angebote && clip(kommentar).toUpperCase().includes(kontaktStichwort(e));
+  const anfrage = e.kontaktweg === 'Kommentar-Stichwort' && !!e.angebote && enthaeltStichwort(clip(kommentar), kontaktStichwort(e));
+  const liste = angebotListe(e.angebote);
+  const gemeint = liste.includes(angebot) ? angebot : liste.length === 1 ? liste[0] : '';
+  const was = gemeint ? `das Angebot «${gemeint}»` : 'das Angebot, das im Post genannt ist (nenne es nicht beim Namen, wenn es im Post nicht steht)';
   return [
     'Unter einem LinkedIn-Post des Nutzers steht ein Kommentar. Schlage drei Antworten vor, die der Nutzer selbst darunter schreiben kann.',
     'Die drei unterscheiden sich deutlich: eine kurze, herzliche. Eine, die mit einer echten Rückfrage das Gespräch weiterführt. Eine, die fachlich auf den Inhalt eingeht.',
     'Jede höchstens 300 Zeichen, ohne Hashtags, in der Sprache des Kommentars. Geh auf das ein, was wirklich im Kommentar steht. Bei Kritik: sachlich bleiben, zugeben, was stimmt, nicht rechtfertigen.',
     'Keine Verkaufsantwort. Behaupte nichts über die Firma oder ihre Kunden, das nicht im Post oder im Firmenprofil steht.',
-    ...(anfrage ? [`Der Kommentar enthält das Stichwort «${kontaktStichwort(e)}»: Diese Person möchte das Angebot «${angebotListe(e.angebote)[0]}». Die Antworten bestätigen kurz, dass es per Nachricht kommt. Schreibe zusätzlich die Direktnachricht dazu: persönlich, höchstens 500 Zeichen, ohne Verkaufsdruck, mit einem Platzhalter [Link oder Anhang] für das, was der Nutzer mitschickt.`] : []),
+    ...(anfrage ? [`Der Kommentar enthält das Stichwort «${kontaktStichwort(e)}»: Diese Person möchte ${was}. Die Antworten bestätigen kurz, dass es per Nachricht kommt. Schreibe zusätzlich die Direktnachricht dazu: persönlich, höchstens 500 Zeichen, ohne Verkaufsdruck, mit einem Platzhalter [Link oder Anhang] für das, was der Nutzer mitschickt.`] : []),
     '',
     profilBlock(profil),
     '',

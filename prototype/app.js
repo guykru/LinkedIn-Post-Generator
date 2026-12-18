@@ -62,6 +62,7 @@ function fail(e) {
   if (code === 'not_granted') return 'Claude ist für diese Seite nicht freigegeben. Erlaube den Zugriff, wenn die Seite danach fragt, und versuche es noch einmal.';
   if (code === 'rate_limited') return 'Dein Claude-Limit ist gerade erreicht. Versuche es in ein paar Minuten noch einmal.';
   if (code === 'pin_noetig') { state.gesperrt = true; return 'Diese App ist mit einer PIN geschützt. Lade die Seite neu und gib die PIN ein.'; }
+  if (code === 'pin_fehlt') { state.gesperrt = true; return e.message; }
   if (code === 'no_claude') return 'Claude ist in dieser Ansicht nicht erreichbar. Öffne die Seite direkt in Claude, während du angemeldet bist.';
   return (e && e.message) || 'Das hat nicht geklappt. Versuche es noch einmal.';
 }
@@ -134,7 +135,7 @@ async function ladeVomServer() {
   }
   if (!dirty.profil) state.profil = profil;
   if (!dirty.stil) state.stil = stil;
-  state.drafts = d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+  state.drafts = L.offenesErgebnisAbgleichen(d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt))), state.result);
   local.set('drafts', state.drafts.slice(0, 50));
 }
 // Die Vorgaben für Ton, Länge und Branche gelten, bis jemand im Formular selbst etwas wählt
@@ -799,6 +800,12 @@ function viewEntwuerfe() {
       : h('div', { class: 'card' }, h('p', { class: 'small' }, 'Noch keine Entwürfe. Dein erster Post ist drei Minuten entfernt.'),
           h('button', { class: 'btn primary', type: 'button', style: 'align-self: flex-start', onclick: () => go('neu') }, 'Neuen Post beginnen')));
 }
+// Erst beim Verlassen des Felds oder mit Enter planen, sonst plant schon die erste Ziffer des Jahres
+function planeAusFeld(d, feld, heute) {
+  if (!feld.value) return;
+  const datum = L.gueltigerTermin(feld.value, heute);
+  if (datum) plane(d, datum); else { err = 'Wähle ein Datum ab heute, höchstens zwei Jahre voraus.'; renderStatus(); }
+}
 function plane(d, datum) {
   if (datum) d.geplant = datum; else delete d.geplant;
   hint = datum ? '«' + (d.titel || 'Ohne Titel') + '» ist für ' + datumText(datum) + ' eingeplant.' : 'Termin entfernt.';
@@ -845,7 +852,7 @@ function viewKalender() {
         h('button', { class: 'linkknopf titel', type: 'button', onclick: () => oeffne(d) }, d.titel || 'Ohne Titel'),
         h('span', { class: 'row' },
           h('button', { class: 'btn outline small', type: 'button', onclick: () => plane(d, L.naechsteTermine(heute, state.drafts.filter((x) => x.geplant && !x.gepostet).map((x) => x.geplant), 1)[0]) }, 'Auf ' + datumText(frei)),
-          h('input', { type: 'date', 'aria-label': 'Anderer Tag für ' + (d.titel || 'Ohne Titel'), min: heute, onchange: (e) => { if (e.target.value) plane(d, e.target.value); } })))))
+          h('input', { type: 'date', 'aria-label': 'Anderer Tag für ' + (d.titel || 'Ohne Titel'), min: heute, onblur: (e) => planeAusFeld(d, e.target, heute), onkeydown: (e) => { if (e.key === 'Enter') planeAusFeld(d, e.target, heute); } })))))
         : h('p', { class: 'small' }, state.drafts.length ? 'Alle Entwürfe sind eingeplant oder gepostet.' : 'Noch keine Entwürfe. Schreib zuerst einen Post, dann lässt er sich hier einplanen.')));
 }
 function findeAntworten() {
@@ -854,7 +861,7 @@ function findeAntworten() {
   const d = state.drafts.find((x) => x.id === k.postId);
   const post = d ? (d.varianten[(d.ergebnis && d.ergebnis.variante) || 0] || d.varianten[0]).text : k.post;
   run('Claude überlegt sich drei Antworten', async () => {
-    k.ergebnis = L.parseReplies(await askJson(L.buildReplyPrompt({ kommentar: k.kommentar, post, profil: state.profil, einstellungen: state.e }), { modelTier: 'default' }));
+    k.ergebnis = L.parseReplies(await askJson(L.buildReplyPrompt({ kommentar: k.kommentar, post, profil: state.profil, einstellungen: state.e, angebot: d ? d.angebot : '' }), { modelTier: 'default' }));
   });
 }
 function viewKommentare() {
@@ -1024,7 +1031,7 @@ function kostenKarte() {
     v.aenderbar ? [
       h('div', { class: 'field', style: 'max-width: 260px' }, h('label', { for: 'limit' }, 'Monatslimit in US-Dollar'),
         h('input', { type: 'number', id: 'limit', min: '0', max: '100000', step: '1', value: String(v.monatslimit || ''), placeholder: 'kein Limit', onkeydown: (e) => { if (e.key === 'Enter') saveKi(); } })),
-      h('p', { class: 'dim' }, 'Ist das Limit erreicht, schreibt die App bis zum Monatsende keine Posts mehr. Leer oder 0 heisst: kein Limit.'),
+      h('p', { class: 'dim' }, 'Ist das Limit erreicht, schreibt die App bis zum Monatsende keine Posts mehr. Wer nie eines festgelegt hat, hat 20 US-Dollar. Leer oder 0 heisst: kein Limit.'),
       h('button', { class: 'btn small', type: 'button', style: 'align-self: flex-start', disabled: !!busy, onclick: () => saveKi() }, 'Limit speichern'),
     ] : h('p', { class: 'dim' }, 'Modell und Limit lassen sich nur auf dem Rechner ändern, auf dem die App läuft: http://localhost:8091/#einstellungen.'));
 }
@@ -1032,19 +1039,20 @@ function savePin(entfernen) {
   const feld = document.getElementById('pin-neu');
   run(entfernen ? 'Die PIN wird entfernt' : 'Die PIN wird gespeichert', async () => {
     state.pin = entfernen ? await SERVER.pin.entfernen() : await SERVER.pin.setzen(feld.value.trim());
-    hint = entfernen ? 'Die PIN ist entfernt. Jeder im Netz kann die App wieder öffnen.' : 'PIN gespeichert. Andere Geräte im Netz fragen ab jetzt danach, 30 Tage lang einmal pro Browser.';
+    hint = entfernen ? 'Die PIN ist entfernt. Andere Geräte im Netz können die App erst wieder nutzen, wenn eine PIN festgelegt ist.' : 'PIN gespeichert. Andere Geräte im Netz fragen ab jetzt danach, 30 Tage lang einmal pro Browser.';
   });
 }
 function pinKarte() {
   const p = state.pin; if (!p) return null;
   return h('div', { class: 'card' }, h('h2', null, 'Zugriffsschutz mit PIN'),
-    h('p', { class: 'small' }, p.gesetzt ? 'Eine PIN ist gesetzt. Andere Geräte im Netz müssen sie eingeben, bevor sie Entwürfe sehen oder Posts schreiben.' : 'Ohne PIN kann jeder im selben Netz die App öffnen.'),
+    h('p', { class: 'small' }, p.gesetzt ? 'Eine PIN ist gesetzt. Andere Geräte im Netz müssen sie eingeben, bevor sie Entwürfe sehen oder Posts schreiben.' : 'Noch ist keine PIN festgelegt. Solange lässt sich die App nur auf diesem Rechner nutzen, damit niemand im Netz den Schlüssel auf deine Kosten verwendet.'),
+    p.defekt ? h('p', { class: 'notice' }, 'Die gespeicherte PIN ist beschädigt. Andere Geräte im Netz bleiben gesperrt, bis du hier eine neue PIN festlegst.') : null,
     p.aenderbar ? [
       h('div', { class: 'field', style: 'max-width: 260px' }, h('label', { for: 'pin-neu' }, p.gesetzt ? 'Neue PIN' : 'PIN festlegen'),
         h('input', { type: 'password', id: 'pin-neu', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', placeholder: '4 bis 12 Ziffern', onkeydown: (e) => { if (e.key === 'Enter') savePin(false); } })),
       h('div', { class: 'row' },
         h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => savePin(false) }, 'PIN speichern'),
-        p.gesetzt ? h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => savePin(true) }, 'PIN entfernen') : null),
+        p.gesetzt && !p.defekt ? h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => savePin(true) }, 'PIN entfernen') : null),
       h('p', { class: 'dim' }, 'Auf diesem Rechner (localhost:8091) braucht es nie eine PIN, damit du dich nicht aussperrst. Die PIN hält Neugierige fern. Die Verbindung im Netz bleibt unverschlüsselt.'),
     ] : h('p', { class: 'dim' }, 'Die PIN lässt sich nur auf dem Rechner ändern, auf dem die App läuft: http://localhost:8091/#einstellungen.'));
 }
@@ -1056,6 +1064,8 @@ function entsperren() {
   });
 }
 function viewGesperrt() {
+  if (state.pin && !state.pin.gesetzt) return h('div', { class: 'col' },
+    h('div', null, h('h1', null, 'Noch keine PIN festgelegt'), h('p', { class: 'lead' }, 'Auf anderen Geräten im Netz lässt sich die App erst nutzen, wenn auf dem Rechner, auf dem sie läuft, eine PIN festgelegt ist. Öffne dort http://localhost:8091/#einstellungen.')));
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Diese App ist geschützt'), h('p', { class: 'lead' }, 'Gib die PIN ein, die auf dem Rechner mit der App festgelegt wurde.')),
     h('div', { class: 'panel', style: 'max-width: 360px' },
@@ -1126,7 +1136,7 @@ function start(saved) {
     if (SERVER.version) ladeVersion();
     if (SERVER.verbrauch) ladeVerbrauch();
     if (ORT !== 'onedrive') addEventListener('focus', frischeAuf);
-    if (SERVER.pin) SERVER.pin.status().then((p) => { state.pin = p; state.gesperrt = p.gesetzt && !p.angemeldet; render(); }, () => {});
+    if (SERVER.pin) SERVER.pin.status().then((p) => { state.pin = p; state.gesperrt = !p.angemeldet; render(); }, () => {});
   }
 }
 const hot = window.claude && window.claude.hot;

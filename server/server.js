@@ -46,7 +46,7 @@ function antwortText(content) {
   return content.slice(letzter + 1).filter((b) => b.type === 'text').map((b) => b.text).join('');
 }
 
-// Liefert den Text und die verbrauchten Tokens. verbrauch wird auch bei einem Abbruch mittendrin gefüllt.
+// Liefert den Text und füllt verbrauch mit den Tokens, auch bei einem Fehler oder Abbruch mittendrin.
 async function frageClaude(client, { prompt, webSearch, modelTier }, modell, onDelta, signal, verbrauch) {
   const params = {
     model: modell, max_tokens: 32000,
@@ -56,13 +56,26 @@ async function frageClaude(client, { prompt, webSearch, modelTier }, modell, onD
   if (MODELLE[modell].ausweich) Object.assign(params, { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
   if (webSearch) params.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8 }];
   const alles = [];
-  for (let i = 0; i <= MAX_FORTSETZUNGEN; i++) {
-    const stream = client.beta.messages.stream(params, { signal });
-    stream.on('text', onDelta);
-    const antwort = await stream.finalMessage();
-    const u = antwort.usage || {};
+  const bucheTokens = (u) => {
     verbrauch.eingabe += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
     verbrauch.ausgabe += u.output_tokens || 0;
+  };
+  for (let i = 0; i <= MAX_FORTSETZUNGEN; i++) {
+    const stream = client.beta.messages.stream(params, { signal });
+    let geschrieben = 0;
+    stream.on('text', (t) => { geschrieben += t.length; onDelta(t); });
+    let antwort;
+    try {
+      antwort = await stream.finalMessage();
+    } catch (e) {
+      // Auch ein abgebrochener Aufruf kostet bei Anthropic. Gebucht wird der letzte gemeldete Stand,
+      // fehlt er, eine Schätzung aus der Länge von Auftrag und bisheriger Antwort (rund 4 Zeichen je Token).
+      const u = stream.currentMessage?.usage;
+      if (u) bucheTokens(u);
+      else bucheTokens({ input_tokens: Math.ceil(JSON.stringify(params.messages).length / 4), output_tokens: Math.ceil(geschrieben / 4) });
+      throw e;
+    }
+    bucheTokens(antwort.usage || {});
     alles.push(...antwort.content);
     if (antwort.stop_reason === 'pause_turn') {
       params.messages = [...params.messages, { role: 'assistant', content: antwort.content }];
@@ -154,12 +167,13 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
       modelle: Object.entries(MODELLE).map(([id, m]) => ({ id, name: m.name, hinweis: m.hinweis, eingabe: m.eingabe, ausgabe: m.ausgabe })) });
   }
   const pinZeichen = (req) => (/(?:^|;\s*)lpg_pin=([^;]+)/.exec(req.headers.cookie || '') || [])[1] || '';
-  const angemeldet = (req, lokal) => lokal || !pin || !pin.gesetzt() || pin.gueltig(pinZeichen(req));
+  // Aus dem Netz geht ohne festgelegte PIN nichts, sonst könnte jedes Gerät im Netz den Schlüssel nutzen
+  const angemeldet = (req, lokal) => lokal || !pin || pin.gueltig(pinZeichen(req));
   async function pinRoute(req, res, lokal) {
     if (!pin) return antworte(res, { gesetzt: false, angemeldet: true, aenderbar: false });
     let kopf = {};
     if (req.method === 'POST') {
-      const erg = pin.anmelden((await liesJson(req))?.pin);
+      const erg = pin.anmelden((await liesJson(req))?.pin, req.socket.remoteAddress || '');
       if (erg.gesperrt) throw new Meldung('pin_pause', 'Zu viele falsche Versuche. Warte 15 Minuten und versuche es dann noch einmal.', 429);
       if (!erg.zeichen) throw new Meldung('pin_falsch', 'Diese PIN stimmt nicht.', 403);
       kopf = { 'set-cookie': `lpg_pin=${erg.zeichen}; Max-Age=${Math.floor(pin.dauer / 1000)}; Path=/; HttpOnly; SameSite=Strict` };
@@ -173,7 +187,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
         await pin.setze(wert);
       } else { pruefeHerkunft(req); await pin.entferne(); }
     } else if (req.method !== 'GET') throw new Meldung('methode', 'Nicht erlaubt.', 405);
-    antworte(res, { gesetzt: pin.gesetzt(), angemeldet: angemeldet(req, lokal), aenderbar: lokal });
+    antworte(res, { gesetzt: pin.gesetzt(), angemeldet: angemeldet(req, lokal), aenderbar: lokal, ...(pin.defekt() ? { defekt: true } : {}) });
   }
   async function schluessel(req, res, lokal) {
     if (req.method !== 'GET') {
@@ -222,7 +236,10 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     pruefeHost(req, lokal);
     const pfad = req.url.split('?')[0];
     if (pfad === '/api/pin') return pinRoute(req, res, lokal);
-    if (pfad.startsWith('/api/') && pfad !== '/api/health' && !angemeldet(req, lokal)) throw new Meldung('pin_noetig', 'Diese App ist mit einer PIN geschützt.', 401);
+    if (pfad.startsWith('/api/') && pfad !== '/api/health' && !angemeldet(req, lokal)) {
+      if (!pin.gesetzt()) throw new Meldung('pin_fehlt', 'Im Netz lässt sich die App erst nutzen, wenn auf dem Rechner, auf dem sie läuft, eine PIN festgelegt ist: http://localhost:8091/#einstellungen.', 403);
+      throw new Meldung('pin_noetig', 'Diese App ist mit einer PIN geschützt.', 401);
+    }
     if (pfad === '/api/sample' && req.method === 'POST') return sample(req, res);
     if (pfad === '/api/verbrauch') return verbrauchRoute(req, res, lokal);
     if (pfad === '/api/schluessel') return schluessel(req, res, lokal);

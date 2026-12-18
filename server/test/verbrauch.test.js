@@ -34,7 +34,7 @@ test('kostenUsd rechnet Tokens mit den Preisen des Modells um', () => {
 });
 
 test('jeder KI-Aufruf wird im laufenden Monat gezählt und in Kosten umgerechnet', () => mitApp({ client: fakeClient(), jetzt: () => new Date('2026-12-18T10:00:00Z') }, async ([a]) => {
-  assert.deepEqual((({ monat, aufrufe, kosten, modell, monatslimit }) => ({ monat, aufrufe, kosten, modell, monatslimit }))(await verbrauch(a)), { monat: '2026-12', aufrufe: 0, kosten: 0, modell: 'claude-fable-5-2', monatslimit: 0 });
+  assert.deepEqual((({ monat, aufrufe, kosten, modell, monatslimit }) => ({ monat, aufrufe, kosten, modell, monatslimit }))(await verbrauch(a)), { monat: '2026-12', aufrufe: 0, kosten: 0, modell: 'claude-fable-5-2', monatslimit: 20 });
   await sample(a); await sample(a);
   const v = await verbrauch(a);
   assert.equal(v.aufrufe, 2);
@@ -80,3 +80,46 @@ test('ist das Monatslimit erreicht, schreibt die App nicht mehr, im neuen Monat 
     assert.equal((await verbrauch(a)).monat, '2027-01');
   });
 });
+
+// Strom, der mitten im Schreiben abbricht. stand ist, was die Schnittstelle bis dahin über den Verbrauch gemeldet hat.
+function abbrechenderClient(stand) {
+  return { beta: { messages: { stream(_, { signal } = {}) {
+    let onText = () => {};
+    return {
+      on(name, fn) { if (name === 'text') onText = fn; return this; }, abort() {},
+      get currentMessage() { return stand ? { usage: stand } : undefined; },
+      finalMessage() {
+        onText('Erster Satz. ');
+        return new Promise((_, nein) => signal.addEventListener('abort', () => nein(Object.assign(new Error('abgebrochen'), { name: 'APIUserAbortError' }))));
+      },
+    };
+  } } } };
+}
+async function abbrechen(base) {
+  const steuerung = new AbortController();
+  const res = await fetch(base + '/api/sample', { method: 'POST', headers: json, body: JSON.stringify({ prompt: 'Hallo '.repeat(200) }), signal: steuerung.signal });
+  const leser = res.body.getReader();
+  await leser.read(); // erstes Stück ist da
+  steuerung.abort();
+  await new Promise((ok) => setTimeout(ok, 100));
+}
+
+test('ein abgebrochener Aufruf wird mit dem bis dahin gemeldeten Verbrauch gebucht', () => mitApp({ client: abbrechenderClient({ input_tokens: 1000, output_tokens: 300 }) }, async ([a]) => {
+  await abbrechen(a);
+  const v = await verbrauch(a);
+  assert.deepEqual([v.aufrufe, v.eingabe, v.ausgabe], [1, 1000, 300]);
+}));
+
+test('fehlt jede Meldung zum Verbrauch, wird ein abgebrochener Aufruf geschätzt und trotzdem gebucht', () => mitApp({ client: abbrechenderClient(null) }, async ([a]) => {
+  await abbrechen(a);
+  const v = await verbrauch(a);
+  assert.equal(v.aufrufe, 1);
+  assert.ok(v.eingabe >= 300, 'Auftrag mit 1200 Zeichen zählt als mindestens 300 Tokens');
+  assert.ok(v.ausgabe > 0);
+}));
+
+test('ohne gespeichertes Monatslimit gilt ein Standardlimit von 20 US-Dollar, 0 schaltet es bewusst ab', () => mitApp({ client: fakeClient() }, async ([a, lokal]) => {
+  assert.equal((await verbrauch(a)).monatslimit, 20);
+  await setze(lokal, { modell: 'claude-fable-5-2', monatslimit: 0 });
+  assert.equal((await verbrauch(a)).monatslimit, 0);
+}));

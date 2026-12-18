@@ -16,11 +16,11 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
 - **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
 - **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, wenn doch etwas Vertrauliches im Text bleibt.
-- **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer.
-- **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook.
-- **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort, gibt es die passende Direktnachricht dazu. Die App liest und schreibt nichts auf LinkedIn.
+- **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer. Gezählt werden nur gepostete Folgen.
+- **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook. Ein eigenes Datum gilt ab heute und erst, wenn es fertig eingegeben ist.
+- **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort als ganzes Wort, gibt es die passende Direktnachricht dazu, mit dem Angebot des gewählten Posts. Die App liest und schreibt nichts auf LinkedIn.
 - **Lernkurve:** Reaktionen und Kommentare zu geposteten Entwürfen eintragen. Neue Posts orientieren sich an den stärksten.
-- **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags, feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
+- **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags (feste Firmen-Hashtags kommen zuerst und zählen mit), feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
 - **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
 - **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
 - **Bildvorlage:** Akzentfarbe, Hintergrund, Platz des Logos und Schrift für Bild und Karussell, mit Vorschau.
@@ -56,6 +56,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | --- | --- |
 | 18.12.2026 | Breite Bildschirme besser genutzt: «Neuer Post» mit Tipps und letzten Entwürfen rechts, Rückfragen nebeneinander, Einstellungen in zwei Spalten, Kalender und Kommentar-Helfer breiter. Die Teams-App hat jetzt alle neuen Funktionen (Hook-Check, Karussell, Kalender, Kommentar-Helfer, Serien, Anfragen, Datensicherung), Logo nur noch einmal im Kopf |
 | 18.12.2026 | SharePoint-App für Microsoft Teams: in der linken Leiste anheftbar, eigener Anthropic-Schlüssel pro Person, Daten im eigenen OneDrive, kein Server nötig. Anleitung in [docs/teams.md](docs/teams.md) |
+| 18.12.2026 | Alle Befunde der unabhängigen Prüfung behoben. Web-App: Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare und Überarbeiten zählen gegen ein Tageslimit von 40 pro Person, Themen werden je Suchgebiet eine Woche lang zwischengespeichert, lange Antworten kommen vollständig an, strenge Sicherheitsregeln für den Browser, neue Konten nur mit Einladung. Beide Versionen: Kalender plant erst beim Verlassen des Datumsfelds, Kommentar-Helfer erkennt das Stichwort nur als ganzes Wort und nennt das richtige Angebot, feste Hashtags zählen zur erlaubten Zahl, Folgennummern zählen nur Gepostetes |
+| 18.12.2026 | Kosten besser im Griff: Beim Betrieb mit Docker zählen auch abgebrochene KI-Aufrufe, ohne eigenes Monatslimit gelten 20 US-Dollar, andere Geräte im Netz brauchen immer eine PIN, und falsche PINs sperren nur das eine Gerät. Das Surface installiert nur Stände, deren Prüfung auf GitHub bestanden ist |
 | 18.12.2026 | Web-App hat jetzt alle Funktionen der Docker-Version: Hook-Check mit Noten, Karussell-PDF, Posts aus Ticket oder Notiz, Posts für Anfragen mit Angeboten und Kontaktweg, Serien, Redaktionskalender mit Outlook-Erinnerungen, Kommentar-Helfer und Lernkurve. Bildvorlage, Serien und Angebote legt der Verwalter pro Firma fest |
 | 18.12.2026 | Aktuelle Themen mit Suchgebiet: alles durchsuchen wie bisher oder gezielt nach Sicherheit, Microsoft 365, Citrix, Cloud, Netzwerk, KI oder einem eigenen Begriff |
 | 18.12.2026 | Web-App: Schreibvorgaben pro Firma (Ton, Länge, Sprache, Anrede, Emojis, Hashtags, Schlusszeile, verbotene Wörter), Knopf «In LinkedIn öffnen» und die Prüfung «Klingt das nach KI?». Die Web-App nutzt jetzt dieselbe Logik wie die Docker-Version |
@@ -84,7 +86,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut und getestet, liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und unabhängig geprüft (alle Befunde vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
 | 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`), im Mandanten bereitgestellt, zuerst nur für Guy |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
@@ -102,11 +104,11 @@ docker compose up -d --build --wait
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
-- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
+- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar (ohne eigene Angabe 20 US-Dollar, 0 heisst kein Limit). Auch abgebrochene Aufrufe werden gezählt. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
 
   <img src="docs/images/kosten.png" alt="Modell und Kosten: Verbrauch im Monat, Modellwahl und Monatslimit" width="560">
 - **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
-- **Zugriff:** Ohne PIN kann jeder im selben Netz die App benutzen. Unter «Einstellungen» lässt sich auf dem Rechner selbst eine PIN aus 4 bis 12 Ziffern setzen. Andere Geräte fragen dann danach, 30 Tage lang einmal pro Browser, und nach fünf falschen Versuchen ist 15 Minuten Pause. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
+- **Zugriff:** Andere Geräte im Netz können die App erst nutzen, wenn auf dem Rechner selbst unter «Einstellungen» eine PIN aus 4 bis 12 Ziffern festgelegt ist. So kann niemand im Netz den Schlüssel auf deine Kosten verwenden. Die Geräte fragen dann nach der PIN, 30 Tage lang einmal pro Browser. Nach fünf falschen Versuchen ist für dieses eine Gerät 15 Minuten Pause, jede weitere Sperre dauert doppelt so lang. Ist die PIN-Datei beschädigt, bleibt das Netz gesperrt, bis eine neue PIN gesetzt ist. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
 - **Speicher:** Profil, Stilvorlage, Einstellungen und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 
 ### Aktualisieren
@@ -119,7 +121,7 @@ Einmalig einrichten, auf Windows:
 powershell -ExecutionPolicy Bypass -File automatik-einrichten.ps1
 ```
 
-Das legt zwei geplante Aufgaben an: alle 15 Minuten ein Update, und jede Minute ein kurzer Blick, ob der Knopf gedrückt wurde. Beide laufen nur, solange der Benutzer angemeldet ist. Der Container selbst bekommt keinen Zugriff auf Docker oder Git, er legt nur die leere Datei `betrieb/anfrage` ab.
+Das legt zwei geplante Aufgaben an: alle 15 Minuten ein Update, und jede Minute ein kurzer Blick, ob der Knopf gedrückt wurde. Beide laufen nur, solange der Benutzer angemeldet ist. Der Container selbst bekommt keinen Zugriff auf Docker oder Git, er legt nur die leere Datei `betrieb/anfrage` ab. Installiert wird nur ein Stand von main, bei dem der Ablauf «Prüfen» auf GitHub bestanden hat. Ein neuerer, noch ungeprüfter Stand wartet, bis seine Prüfung grün ist.
 
 Von Hand geht es auch. Ein Befehl holt den neuesten Stand von `main` und baut die App nur neu, wenn es etwas Neues gibt. Startet die neue Fassung nicht, läuft die alte weiter.
 
@@ -150,7 +152,9 @@ Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 <img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
 
 - **Ein KI-Schlüssel pro Firma:** Der Verwalter hinterlegt ihn einmal. Er wird mit AES-256-GCM verschlüsselt gespeichert, verlässt den Server nie und wird nie wieder angezeigt.
-- **Monatslimit pro Person:** Vorgabe 30 Posts. Rückfragen, bis zu fünf Überarbeitungen je Entwurf und die Themensuche zählen nicht.
+- **Monatslimit pro Person:** Vorgabe 30 Posts. Dazu ein Tageslimit von 40 Hilfsaufrufen pro Person für Rückfragen, Themensuche, Hook-Check, Karussell, Kommentar-Helfer und Überarbeiten (bis zu fünf je Entwurf, eine gescheiterte zählt nicht). Die Themen der Woche werden je Suchgebiet einmal gesucht und dann für die ganze Firma gespeichert.
+- **Nur mit Einladung:** Neue Konten entstehen nur mit einer offenen Einladung oder für freigegebene Domains (Einrichtung in [docs/betrieb.md](docs/betrieb.md)). Wer aus einer Firma entfernt wird, sieht deren Entwürfe nicht mehr.
+- **Strenge Sicherheitsregeln im Browser:** Eine Content-Security-Policy mit Nonce lässt nur die Skripte der App laufen.
 - **Planen und lernen:** Termine, «gepostet» und die Ergebnisse speichert jede Person für ihre eigenen Entwürfe. Serie, Angebot und Herkunft eines Entwurfs kann niemand nachträglich ändern.
 - **Getrennte Daten:** Zugriffsregeln in der Datenbank sorgen dafür, dass niemand Entwürfe anderer Personen oder Daten anderer Firmen sieht.
 - **Aktualisierung über Git:** Ein Push auf `main` lässt alle Tests laufen und liefert danach neu aus.

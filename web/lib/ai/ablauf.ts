@@ -5,7 +5,9 @@ import {
   extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
   type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
+import { KiAbbruch } from './antwort';
 import { naechsterMonatsbeginn } from './verbrauch-datum';
 import type { Antwort, Fehlercode, GespeicherterEntwurf, Ki, Rolle, Umfeld } from './typen';
 
@@ -13,7 +15,7 @@ export const MAX_UEBERARBEITUNGEN = 5;
 
 const STATUS: Record<Fehlercode, number> = {
   nicht_angemeldet: 401, keine_firma: 403, verboten: 403, eingabe: 400, nicht_gefunden: 404, ueberarbeitungen_aufgebraucht: 400,
-  kein_schluessel: 400, schluessel_ungueltig: 401, monatslimit: 402, limit: 429, antwort_unlesbar: 502, unbekannt: 500,
+  kein_schluessel: 400, schluessel_ungueltig: 401, monatslimit: 402, limit: 429, tageslimit: 429, antwort_unlesbar: 502, zu_lang: 502, abgelehnt: 422, unbekannt: 500,
 };
 
 function fehler(code: Fehlercode, meldung: string, link?: string): Antwort {
@@ -33,6 +35,11 @@ function schluesselHinweis(code: 'kein_schluessel' | 'schluessel_ungueltig', rol
 
 /** Übersetzt einen Fehler der KI in eine Antwort. Der Text des Fehlers wird nie weitergegeben, er könnte den Schlüssel enthalten. */
 function kiFehler(e: unknown, rolle: Rolle): Antwort {
+  if (e instanceof KiAbbruch) {
+    if (e.grund === 'abgelehnt') return fehler('abgelehnt', 'Claude möchte dazu nichts schreiben. Formuliere die Stichworte anders.');
+    if (e.grund === 'suche_zu_lang') return fehler('zu_lang', 'Die Suche im Netz hat zu lange gedauert. Versuche es noch einmal.');
+    return fehler('zu_lang', 'Die Antwort von Claude wurde zu lang und ist unvollständig. Wähle eine kürzere Länge oder nur eine Sprache und versuche es noch einmal.');
+  }
   const status = typeof e === 'object' && e !== null && 'status' in e ? (e as { status: unknown }).status : undefined;
   if (status === 401 || status === 403) return schluesselHinweis('schluessel_ungueltig', rolle);
   if (status === 429) return fehler('limit', 'Anthropic drosselt gerade die Anfragen eurer Firma. Versuche es in einer Minute noch einmal.');
@@ -40,6 +47,16 @@ function kiFehler(e: unknown, rolle: Rolle): Antwort {
 }
 
 const UNLESBAR = () => fehler('antwort_unlesbar', 'Versuche es noch einmal.');
+
+/**
+ * Bucht einen Hilfsaufruf (Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare, Überarbeiten) gegen das
+ * Tageslimit der Person. Liefert eine Fehlerantwort, wenn es erreicht ist, sonst null.
+ */
+async function hilfeBuchen(u: Umfeld, firmaId: string): Promise<Antwort | null> {
+  const h = await u.daten.hilfeBuchen(firmaId);
+  if (h.erlaubt) return null;
+  return fehler('tageslimit', `Du hast heute schon ${h.limit} Mal Hilfe von der KI geholt (Rückfragen, Themen, Hook-Check, Karussell, Kommentare, Überarbeiten). Morgen geht es weiter. Posts schreiben geht weiterhin, solange dein Monatslimit reicht.`);
+}
 
 type Bereit = { ok: true; firmaId: string; rolle: Rolle; ki: Ki } | { ok: false; antwort: Antwort };
 
@@ -83,9 +100,11 @@ export async function fragen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const stichworte = text(roh.stichworte);
   if (!g || !stichworte) return fehler('eingabe', 'Gib ein paar Stichworte ein und wähle Ton und Branche.');
   const { profil } = await u.daten.profil(b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
   let antwort: string;
   try {
-    antwort = await b.ki.text({ prompt: buildQuestionsPrompt({ stichworte, ton: g.ton, branche: g.branche, profil }), maxTokens: 1000 });
+    antwort = await b.ki.text({ prompt: buildQuestionsPrompt({ stichworte, ton: g.ton, branche: g.branche, profil }), maxTokens: 2000 });
   } catch (e) {
     return kiFehler(e, b.rolle);
   }
@@ -133,7 +152,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
     antwort = await b.ki.text({
       prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen,
         notiz: stichworte ? '' : notiz, serie, beispiele, ziel: anfragen ? 'Anfragen gewinnen' : 'Sichtbarkeit', angebot }),
-      maxTokens: 6000,
+      maxTokens: 16000,
     });
   } catch (e) {
     await u.daten.zuruecknehmen(buchung.buchung);
@@ -145,7 +164,8 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
     const varianten = gelesen.varianten.map((v) => ({ ...v, text: abschluss(v.text, einstellungen) }));
     const pruefen = gelesen.pruefen;
     const entwurf = {
-      titel: ohneEszett((thema?.titel || stichworte || 'Aus Notiz: ' + notiz).slice(0, 120)), ton: g.ton, varianten, pruefen,
+      // Bei Posts aus Notizen nie den rohen Anfang der Notiz: Er enthält oft Ticketnummer oder Kundennamen.
+      titel: ohneEszett((thema?.titel || stichworte || bildzeileOderErsterSatz(varianten[0]) || 'Post aus einer Notiz').slice(0, 120)), ton: g.ton, varianten, pruefen,
       quelle: thema ? { titel: ohneEszett(thema.quelle_titel ?? ''), url: thema.quelle_url ?? null } : null,
       serie, angebot: angebot || null, ausNotiz: !stichworte && !thema && !!notiz,
     };
@@ -166,29 +186,41 @@ export function wochenbeginn(heute: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** Unterschrift des Servers unter einer Themenliste. Wer direkt in die Datenbank schreibt, kann sie nicht erzeugen. */
+function themenSignatur(secret: string, firmaId: string, branche: string, woche: string, fokus: string, themen: unknown): string {
+  return createHmac('sha256', secret).update(JSON.stringify(['themen', firmaId, branche, woche, fokus, themen])).digest('base64url');
+}
+function signaturGilt(erwartet: string, gegeben: unknown): boolean {
+  if (typeof gegeben !== 'string') return false;
+  const a = Buffer.from(erwartet), b = Buffer.from(gegeben);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
 export async function themen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const b = await vorbereiten(u);
   if (!b.ok) return b.antwort;
   const branche = text(objekt(eingabe).branche);
   if (!BRANCHEN.includes(branche)) return fehler('eingabe', 'Diese Branche gibt es noch nicht.');
-  // Mit Suchgebiet wird jedes Mal gezielt gesucht. Gespeichert wird nur die Liste über alle Gebiete.
+  // Gesucht wird einmal je Firma, Branche, Woche und Suchgebiet. Danach kommt die gespeicherte Liste.
   const fokus = ohneEszett(normFokus(objekt(eingabe).fokus));
   const woche = wochenbeginn(u.heute);
-  const da = fokus ? null : await u.daten.themenLaden(branche, woche);
-  if (da) {
+  const da = await u.daten.themenLaden(branche, woche, fokus);
+  if (da && signaturGilt(themenSignatur(u.secret, b.firmaId, branche, woche, fokus, da.themen), da.signatur)) {
     try {
       return { status: 200, body: { themen: ohneEszett(parseTopics({ themen: da.themen })), stand: woche, ohneSuche: da.ohne_suche, fokus } };
     } catch { /* gespeicherte Liste unbrauchbar: neu suchen */ }
   }
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
   let antwort: string;
   try {
-    antwort = await b.ki.text({ prompt: buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), maxTokens: 4000, websuche: true });
+    antwort = await b.ki.text({ prompt: buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), maxTokens: 8000, websuche: true });
   } catch (e) {
     return kiFehler(e, b.rolle);
   }
   try {
     const liste = ohneEszett(parseTopics(extractJson(antwort)));
-    if (!fokus) await u.daten.themenSpeichern(branche, woche, liste, false);
+    await u.daten.themenSpeichern(branche, woche, fokus, liste, false, themenSignatur(u.secret, b.firmaId, branche, woche, fokus, liste));
     return { status: 200, body: { themen: liste, stand: woche, ohneSuche: false, fokus } };
   } catch {
     return UNLESBAR();
@@ -220,27 +252,46 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
-  // Erst zählen, dann die KI rufen: so umgeht weder ein Abbruch noch eine gleichzeitige Anfrage die Grenze.
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
+  // Erst zählen, dann die KI rufen: so umgeht keine gleichzeitige Anfrage die Grenze.
+  // Kommt kein vollständiger Text zurück, wird die Überarbeitung wieder freigegeben.
   if (!(await u.daten.ueberarbeitungZaehlen(entwurf.id))) {
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
-  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), maxTokens: 3000 })[Symbol.asyncIterator]();
+  const freigeben = () => u.daten.ueberarbeitungZuruecknehmen(entwurf.id);
+  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), maxTokens: 4000 })[Symbol.asyncIterator]();
   // Das erste Stück abwarten: Fehler wie ein ungültiger Schlüssel kommen so noch als saubere Fehlerantwort an.
   let erstes: IteratorResult<string>;
   try {
     erstes = await quelle.next();
   } catch (e) {
+    await freigeben();
     return kiFehler(e, b.rolle);
   }
-  if (erstes.done) return UNLESBAR();
+  if (erstes.done) { await freigeben(); return UNLESBAR(); }
   const rest: AsyncIterable<string> = { [Symbol.asyncIterator]: () => quelle };
-  const strom = stromOhneEszett(rest, erstes.value, async (ganz) => {
-    const neu = abschluss(ganz.trim(), einstellungen);
+  let gespeichert = false;
+  const innen = stromOhneEszett(rest, erstes.value, async (ganz) => {
     if (!ganz.trim()) return;
-    const varianten = entwurf.varianten.map((v, i) => (i === nr ? { ...v, text: neu } : v));
+    const neu = abschluss(ganz.trim(), einstellungen);
+    // Hook-Note und Folien gehören zum alten Text und fallen weg, wie im Prototyp
+    const varianten = entwurf.varianten.map((v, i) => {
+      if (i !== nr) return v;
+      const { hook: _hook, folien: _folien, ...rest } = v;
+      return { ...rest, text: neu };
+    });
     await u.daten.entwurfAktualisieren(entwurf.id, varianten);
+    gespeichert = true;
   });
-  return { status: 200, strom };
+  async function* strom(): AsyncIterable<string> {
+    try {
+      yield* innen;
+    } finally {
+      if (!gespeichert) await freigeben();
+    }
+  }
+  return { status: 200, strom: strom() };
 }
 
 export async function schluesselSetzen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
@@ -292,16 +343,18 @@ async function varianteWaehlen(u: Umfeld, eingabe: unknown): Promise<Gewaehlt> {
   return { ok: true, b, entwurf, nr };
 }
 
-/** Bewertet den ersten Satz. Zählt nicht als Post. Die Bewertung bleibt an der Variante gespeichert. */
+/** Bewertet den ersten Satz. Zählt nicht als Post, aber als Hilfsaufruf. Die Bewertung bleibt an der Variante gespeichert. */
 export async function hook(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const w = await varianteWaehlen(u, eingabe);
   if (!w.ok) return w.antwort;
   const { b, entwurf, nr } = w;
   const v = entwurf.varianten[nr];
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
   let antwort: string;
   try {
-    antwort = await b.ki.text({ prompt: buildHookPrompt({ text: v.text, profil, einstellungen, vorher: v.hook?.vorher ?? null }), maxTokens: 3000 });
+    antwort = await b.ki.text({ prompt: buildHookPrompt({ text: v.text, profil, einstellungen, vorher: v.hook?.vorher ?? null }), maxTokens: 4000 });
   } catch (e) {
     return kiFehler(e, b.rolle);
   }
@@ -314,12 +367,14 @@ export async function hook(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   }
 }
 
-/** Macht aus einer Variante Folien für ein Karussell. Zählt nicht als Post. */
+/** Macht aus einer Variante Folien für ein Karussell. Zählt nicht als Post, aber als Hilfsaufruf. */
 export async function karussell(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const w = await varianteWaehlen(u, eingabe);
   if (!w.ok) return w.antwort;
   const { b, entwurf, nr } = w;
   const { einstellungen } = await u.daten.profil(b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
   let antwort: string;
   try {
     antwort = await b.ki.text({ prompt: buildCarouselPrompt({ text: entwurf.varianten[nr].text, einstellungen }), maxTokens: 4000 });
@@ -343,9 +398,11 @@ export async function antworten(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const kommentar = text(roh.kommentar);
   if (!kommentar) return fehler('eingabe', 'Füg zuerst den Kommentar ein.');
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  if (gesperrt) return gesperrt;
   let antwort: string;
   try {
-    antwort = await b.ki.text({ prompt: buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen }), maxTokens: 2000 });
+    antwort = await b.ki.text({ prompt: buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen, angebot: text(roh.angebot) }), maxTokens: 2000 });
   } catch (e) {
     return kiFehler(e, b.rolle);
   }

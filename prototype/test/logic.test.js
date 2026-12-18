@@ -158,7 +158,7 @@ test('Emoji-, Hashtag- und Signatur-Einstellungen stehen im Auftrag', () => {
 
 test('abschluss setzt Signatur vor die Hashtags und ergänzt feste Hashtags', () => {
   const e = { signatur: 'Mehr auf flexunite.ch', hashtagsFest: 'flexunite', hashtagZahl: 3 };
-  assert.equal(L.abschluss('Text.\n\n#Citrix #IT', e), 'Text.\n\nMehr auf flexunite.ch\n\n#Citrix #IT #flexunite');
+  assert.equal(L.abschluss('Text.\n\n#Citrix #IT', e), 'Text.\n\nMehr auf flexunite.ch\n\n#flexunite #Citrix #IT');
   assert.equal(L.abschluss('Text.', e), 'Text.\n\nMehr auf flexunite.ch\n\n#flexunite');
   const fertig = 'Text.\n\nMehr auf flexunite.ch\n\n#Flexunite';
   assert.equal(L.abschluss(fertig, e), fertig);
@@ -352,7 +352,7 @@ test('findeVertrauliches meldet IP-Adressen, Ticketnummern, Rechnernamen und Mai
 // ---------- Serien ----------
 test('Serien: Liste aus den Einstellungen, nächste Folge aus den Entwürfen, Hinweis im Auftrag', () => {
   assert.deepEqual(L.serienListe(' Tech-Tipp der Woche \n\nAus dem Maschinenraum\nTech-Tipp der Woche'), ['Tech-Tipp der Woche', 'Aus dem Maschinenraum']);
-  const entwuerfe = [{ serie: { name: 'Tech-Tipp der Woche', nr: 2 } }, { serie: { name: 'Tech-Tipp der Woche', nr: 5 } }, { serie: { name: 'Anderes', nr: 9 } }, {}];
+  const entwuerfe = [{ serie: { name: 'Tech-Tipp der Woche', nr: 2 }, gepostet: true }, { serie: { name: 'Tech-Tipp der Woche', nr: 5 }, gepostet: true }, { serie: { name: 'Anderes', nr: 9 }, gepostet: true }, {}];
   assert.equal(L.naechsteFolge(entwuerfe, 'Tech-Tipp der Woche'), 6);
   assert.equal(L.naechsteFolge(entwuerfe, 'Neu'), 1);
   const p = L.buildPostPrompt({ ...basis, stichworte: 'x', serie: { name: 'Tech-Tipp der Woche', nr: 6 } });
@@ -500,4 +500,68 @@ test('normFokus: «Alles» und Leeres heisst ohne Einschränkung, Eingaben werde
   assert.equal(L.normFokus('  Microsoft 365 '), 'Microsoft 365');
   assert.equal(L.normFokus('x'.repeat(200)).length, L.FOKUS_MAX);
   assert.ok(L.THEMENGEBIETE[0] === 'Alles' && L.THEMENGEBIETE.length >= 5);
+});
+
+// ---------- Befunde der Prüfung vom 18.12.2026 ----------
+test('feste Hashtags kommen zuerst, zusammen höchstens so viele wie erlaubt', () => {
+  const e = { hashtagsFest: '#flexunite #Citrix', hashtagZahl: 3 };
+  assert.equal(L.abschluss('Text.\n\n#IT #Cloud #Backup', e), 'Text.\n\n#flexunite #Citrix #IT');
+  assert.equal(L.abschluss('Text.\n\n#citrix #IT', e), 'Text.\n\n#flexunite #citrix #IT');
+  assert.equal(L.abschluss('Text.\n\n#IT #Cloud', { hashtagsFest: '', hashtagZahl: 1 }), 'Text.\n\n#IT');
+  assert.equal(L.abschluss('Text.\n\n#IT', { hashtagsFest: '#flexunite', hashtagZahl: 0 }), 'Text.');
+});
+
+test('die Folgennummer einer Serie zählt nur gepostete Entwürfe', () => {
+  const entwuerfe = [
+    { serie: { name: 'Tipp', nr: 1 }, gepostet: true },
+    { serie: { name: 'Tipp', nr: 2 } },
+    { serie: { name: 'Tipp', nr: 2 } },
+  ];
+  assert.equal(L.naechsteFolge(entwuerfe, 'Tipp'), 2);
+  assert.equal(L.naechsteFolge([{ serie: { name: 'Tipp', nr: 4 } }], 'Tipp'), 1);
+});
+
+test('Kommentar-Helfer: das Stichwort zählt nur als ganzes Wort', () => {
+  assert.equal(L.enthaeltStichwort('Danke, sehr informativ!', 'INFO'), false);
+  assert.equal(L.enthaeltStichwort('INFO bitte', 'INFO'), true);
+  assert.equal(L.enthaeltStichwort('Gern die Info!', 'INFO'), true);
+  assert.equal(L.enthaeltStichwort('Checkliste?', 'CHECK'), false);
+  const e = { angebote: 'Checkliste', kontaktweg: 'Kommentar-Stichwort', kontaktStichwort: 'INFO' };
+  assert.ok(!L.buildReplyPrompt({ kommentar: 'Danke, sehr informativ!', post: 'x', profil: {}, einstellungen: e }).includes('"nachricht"'));
+});
+
+test('Kommentar-Helfer: die Nachricht verspricht das Angebot des gewählten Posts, nie ein anderes', () => {
+  const e = { angebote: 'Checkliste Citrix\n20 Minuten Kurz-Check', kontaktweg: 'Kommentar-Stichwort', kontaktStichwort: 'INFO' };
+  const zweites = L.buildReplyPrompt({ kommentar: 'INFO', post: 'x', profil: {}, einstellungen: e, angebot: '20 Minuten Kurz-Check' });
+  assert.ok(zweites.includes('«20 Minuten Kurz-Check»') && !zweites.includes('«Checkliste Citrix»'));
+  // Ohne gewählten Post und mit mehreren Angeboten nennt der Auftrag keines, statt zu raten
+  const offen = L.buildReplyPrompt({ kommentar: 'INFO', post: 'x', profil: {}, einstellungen: e });
+  assert.ok(offen.includes('"nachricht"') && !offen.includes('«Checkliste Citrix»') && !offen.includes('«20 Minuten Kurz-Check»'));
+  // Ein Angebot, das nicht in den Einstellungen steht, wird nicht übernommen
+  assert.ok(!L.buildReplyPrompt({ kommentar: 'INFO', post: 'x', profil: {}, einstellungen: e, angebot: 'Gratis-Server' }).includes('Gratis-Server'));
+  // Mit nur einem Angebot ist klar, welches gemeint ist
+  assert.ok(L.buildReplyPrompt({ kommentar: 'INFO', post: 'x', profil: {}, einstellungen: { ...e, angebote: 'Checkliste Citrix' } }).includes('«Checkliste Citrix»'));
+});
+
+test('das offene Ergebnis bleibt nach dem Neuladen dasselbe Objekt wie in der Liste und übernimmt Termin, gepostet und Ergebnis', () => {
+  const offen = { id: 'a', titel: 'Alt', varianten: [{ text: 'lokal geändert' }] };
+  const frisch = [{ id: 'b' }, { id: 'a', titel: 'Alt', varianten: [{ text: 'vom Server' }], geplant: '2027-01-04', gepostet: true, ergebnis: { variante: 0 } }];
+  const liste = L.offenesErgebnisAbgleichen(frisch, offen);
+  assert.equal(liste[1], offen);
+  assert.deepEqual([offen.geplant, offen.gepostet, offen.ergebnis], ['2027-01-04', true, { variante: 0 }]);
+  assert.equal(offen.varianten[0].text, 'lokal geändert');
+  // Ein Termin, der auf dem Server entfernt wurde, verschwindet auch im offenen Ergebnis
+  L.offenesErgebnisAbgleichen([{ id: 'a' }], offen);
+  assert.equal('geplant' in offen, false);
+  assert.deepEqual(L.offenesErgebnisAbgleichen(frisch, null), frisch);
+});
+
+test('ein Termin gilt erst als vollständiges Datum ab heute, nicht während das Jahr getippt wird', () => {
+  assert.equal(L.gueltigerTermin('2026-12-20', '2026-12-18'), '2026-12-20');
+  assert.equal(L.gueltigerTermin('2026-12-18', '2026-12-18'), '2026-12-18');
+  assert.equal(L.gueltigerTermin('0002-12-20', '2026-12-18'), null);
+  assert.equal(L.gueltigerTermin('2026-12-17', '2026-12-18'), null);
+  assert.equal(L.gueltigerTermin('', '2026-12-18'), null);
+  assert.equal(L.gueltigerTermin('20261-12-20', '2026-12-18'), null);
+  assert.equal(L.gueltigerTermin('2030-01-01', '2026-12-18'), null, 'mehr als zwei Jahre voraus ist ein Tippfehler');
 });

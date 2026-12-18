@@ -4,6 +4,7 @@ import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import * as ablauf from '@/lib/ai/ablauf';
 import type { Daten, Ki, Umfeld, GespeicherterEntwurf } from '@/lib/ai/typen';
 import { normEinstellungen } from '@/lib/post-logic';
+import { KiAbbruch } from '@/lib/ai/antwort';
 
 const SECRET = randomBytes(32).toString('base64');
 const SCHLUESSEL = 'sk-ant-api03-streng-geheim-wxyz';
@@ -26,12 +27,13 @@ let zustand: {
   chiffre: string | null;
   posts: number; limit: number;
   entwuerfe: GespeicherterEntwurf[];
-  themen: Map<string, { themen: unknown; ohne_suche: boolean }>;
+  themen: Map<string, { themen: unknown; ohne_suche: boolean; signatur?: string | null }>;
   kiAufrufe: { prompt: string; websuche?: boolean; schluessel: string }[];
   kiAntwort: string | Error;
   gespeicherterSchluessel: { chiffre: string; endung: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
   einstellungen: Record<string, unknown>;
+  hilfen: number; hilfenLimit: number;
 };
 
 function umfeld(): Umfeld {
@@ -60,7 +62,7 @@ function umfeld(): Umfeld {
       const id = `e${zustand.entwuerfe.length + 1}`; zustand.entwuerfe.push({ ...e, id, ueberarbeitungen: 0 }); return id;
     },
     entwurfLaden: async (id) => zustand.entwuerfe.find((e) => e.id === id) ?? null,
-    lernstoff: async () => zustand.entwuerfe.map((e) => ({ serie: e.serie ?? null, ergebnis: e.ergebnis ?? null, varianten: e.varianten })),
+    lernstoff: async () => zustand.entwuerfe.map((e) => ({ serie: e.serie ?? null, ergebnis: e.ergebnis ?? null, varianten: e.varianten, gepostet: !!(e as { gepostet?: boolean }).gepostet })),
     ueberarbeitungZaehlen: async (id) => {
       const e = zustand.entwuerfe.find((x) => x.id === id);
       if (!e || e.ueberarbeitungen >= 5) return false;
@@ -68,8 +70,17 @@ function umfeld(): Umfeld {
       return true;
     },
     entwurfAktualisieren: async (id, varianten) => { zustand.entwuerfe.find((x) => x.id === id)!.varianten = varianten; },
-    themenLaden: async (branche, woche) => zustand.themen.get(branche + woche) ?? null,
-    themenSpeichern: async (branche, woche, themen, ohneSuche) => { zustand.themen.set(branche + woche, { themen, ohne_suche: ohneSuche }); },
+    themenLaden: async (branche, woche, fokus) => zustand.themen.get(branche + woche + fokus) ?? null,
+    themenSpeichern: async (branche, woche, fokus, themen, ohneSuche, signatur) => { zustand.themen.set(branche + woche + fokus, { themen, ohne_suche: ohneSuche, signatur }); },
+    hilfeBuchen: async () => {
+      if (zustand.hilfen >= zustand.hilfenLimit) return { erlaubt: false, limit: zustand.hilfenLimit };
+      zustand.hilfen += 1;
+      return { erlaubt: true, limit: zustand.hilfenLimit };
+    },
+    ueberarbeitungZuruecknehmen: async (id) => {
+      const e = zustand.entwuerfe.find((x) => x.id === id);
+      if (e && e.ueberarbeitungen > 0) e.ueberarbeitungen -= 1;
+    },
     schluesselSetzen: async (chiffre, endung) => { zustand.gespeicherterSchluessel = { chiffre, endung }; },
     schluesselEntfernen: async () => { zustand.gespeicherterSchluessel = null; },
     limitSetzen: async (n) => { zustand.limit = n; },
@@ -99,6 +110,7 @@ beforeEach(() => {
   zustand = {
     user: { id: 'u1', email: 'a@a.example' }, rolle: 'mitglied', chiffre: verschluesseln(SCHLUESSEL, SECRET, 'firma-1'),
     posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
+    hilfen: 0, hilfenLimit: 40,
   };
 });
 
@@ -221,19 +233,53 @@ test('themen: sucht einmal pro Branche und Woche, danach kommt die gespeicherte 
   expect(zustand.posts).toBe(0);
 });
 
-test('themen mit Suchgebiet: sucht jedes Mal gezielt und lässt die Wochenliste unberührt', async () => {
+test('themen mit Suchgebiet: sucht einmal je Suchgebiet und Woche, die Wochenliste bleibt getrennt', async () => {
   zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'Backup', titel: 'Neues zu Backup', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }] });
   const a = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: '  Backup ' });
   expect(a.status).toBe(200);
   expect((a.body as { fokus: string }).fokus).toBe('Backup');
   expect(zustand.kiAufrufe[0].prompt).toContain('Schwerpunkt: Backup');
   await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: 'Backup' });
-  expect(zustand.kiAufrufe).toHaveLength(2);
-  expect(zustand.themen.size).toBe(0);
+  expect(zustand.kiAufrufe).toHaveLength(1);
   const alles = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: 'Alles' });
   expect((alles.body as { fokus: string }).fokus).toBe('');
-  expect(zustand.kiAufrufe[2].prompt).not.toContain('Schwerpunkt');
-  expect(zustand.themen.size).toBe(1);
+  expect(zustand.kiAufrufe[1].prompt).not.toContain('Schwerpunkt');
+  expect(zustand.themen.size).toBe(2);
+});
+
+test('themen: eine Liste ohne gültige Unterschrift des Servers wird nie gezeigt, sondern neu gesucht', async () => {
+  // So sähe es aus, wenn jemand an der App vorbei direkt in die Datenbank schreibt
+  zustand.themen.set('IT und Infrastruktur' + '2026-12-14' + '', { themen: [{ rubrik: 'X', titel: 'Erfunden', warum: 'w', quelle_titel: 'q', quelle_url: 'https://boese.example' }], ohne_suche: false, signatur: 'gefaelscht' });
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Echt gesucht', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }] });
+  const r = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
+  expect((r.body as { themen: { titel: string }[] }).themen[0].titel).toBe('Echt gesucht');
+  expect(zustand.kiAufrufe).toHaveLength(1);
+  await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
+  expect(zustand.kiAufrufe).toHaveLength(1);
+});
+
+test('Hilfsaufrufe zählen gegen ein Tageslimit pro Person: Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare, Überarbeiten', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  const aufrufe: [string, () => Promise<{ status: number; body?: unknown }>, string][] = [
+    ['fragen', () => ablauf.fragen(umfeld(), eingabe), JSON.stringify({ fragen: ['a', 'b', 'c'] })],
+    ['themen', () => ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: 'Cloud' }), JSON.stringify({ themen: [] })],
+    ['hook', () => ablauf.hook(umfeld(), { entwurfId: 'e1', variante: 0 }), JSON.stringify({ note: 5, warum: 'w', vorschlaege: [] })],
+    ['karussell', () => ablauf.karussell(umfeld(), { entwurfId: 'e1', variante: 0 }), JSON.stringify({ folien: [] })],
+    ['antworten', () => ablauf.antworten(umfeld(), { kommentar: 'Danke' }), JSON.stringify({ antworten: [] })],
+    ['ueberarbeiten', () => ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' }), 'Neu.'],
+  ];
+  for (const [name, ruf, antwort] of aufrufe) {
+    zustand.kiAntwort = antwort;
+    zustand.hilfen = 0;
+    await ruf();
+    expect(zustand.hilfen, name).toBe(1);
+    zustand.hilfen = zustand.hilfenLimit;
+    const vorher = zustand.kiAufrufe.length;
+    const r = await ruf();
+    expect(r.status, name).toBe(429);
+    expect(r.body, name).toMatchObject({ fehler: 'tageslimit' });
+    expect(zustand.kiAufrufe.length, name).toBe(vorher);
+  }
 });
 
 test('themen: unbekannte Branche wird abgelehnt', async () => {
@@ -314,12 +360,44 @@ test('eine Chiffre, die für eine andere Firma erzeugt wurde, gilt nicht: kein A
   expect(zustand.kiAufrufe).toHaveLength(0);
 });
 
-test('ueberarbeiten zählt vor dem Aufruf an die KI: ein abgebrochener Strom zählt trotzdem', async () => {
+test('ueberarbeiten zählt vor dem Aufruf an die KI, ein abgebrochener Strom gibt die Überarbeitung zurück', async () => {
   await ablauf.post(umfeld(), eingabe);
   zustand.kiAntwort = 'Neuer Text, der nie zu Ende gelesen wird.';
   const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' });
   expect(r.status).toBe(200);
   expect(zustand.entwuerfe[0].ueberarbeitungen).toBe(1);
+  const it = r.strom![Symbol.asyncIterator]();
+  await it.next();
+  await it.return?.();
+  expect(zustand.entwuerfe[0].ueberarbeitungen).toBe(0);
+});
+
+test('ueberarbeiten: scheitert die KI vor dem ersten Stück, zählt die Überarbeitung nicht', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = new ApiFehler(500);
+  await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' });
+  expect(zustand.entwuerfe[0].ueberarbeitungen).toBe(0);
+});
+
+test('ueberarbeiten: Hook-Note und Karussell-Folien des alten Texts werden verworfen', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  const v = zustand.entwuerfe[0].varianten[0] as unknown as Record<string, unknown>;
+  v.hook = { note: 4, warum: 'alt', vorschlaege: [] };
+  v.folien = [{ titel: 'Alt', text: 'alt' }];
+  zustand.kiAntwort = 'Ganz neuer Einstieg.';
+  const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'neu' });
+  await einsammeln(r.strom!);
+  const neu = zustand.entwuerfe[0].varianten[0] as unknown as Record<string, unknown>;
+  expect(neu.text).toBe('Ganz neuer Einstieg.');
+  expect(neu.hook).toBeUndefined();
+  expect(neu.folien).toBeUndefined();
+});
+
+test('post aus Notiz: Titel ist die Bildzeile, nicht der rohe Anfang der Notiz', async () => {
+  const r = await ablauf.post(umfeld(), { ...eingabe, stichworte: '', notiz: 'Ticket 4711 Kunde Muster AG: Backup lief nicht' });
+  expect(r.status).toBe(200);
+  expect(zustand.entwuerfe[0].titel).toBe('Gross gedacht');
+  expect(zustand.entwuerfe[0].titel).not.toContain('4711');
 });
 
 test('nach einem gespeicherten Entwurf lässt sich die Buchung nicht mehr zurücknehmen', async () => {
@@ -364,7 +442,7 @@ test('post aus Ticket: Notiz im Auftrag, ohne Stichworte erlaubt, Herkunft gespe
   expect(r.status).toBe(200);
   expect(zustand.kiAufrufe[0].prompt).toContain('<notiz>');
   expect(zustand.entwuerfe[0].ausNotiz).toBe(true);
-  expect(zustand.entwuerfe[0].titel).toBe('Aus Notiz: INC-4711: Anmeldung dauerte 4 Minuten, Profil 3 GB'.slice(0, 120));
+  expect(zustand.entwuerfe[0].titel).toBe('Gross gedacht');
 });
 
 test('post mit Ziel Anfragen: nur mit einem Angebot der Firma, Kontaktweg im Auftrag', async () => {
@@ -378,13 +456,16 @@ test('post mit Ziel Anfragen: nur mit einem Angebot der Firma, Kontaktweg im Auf
   expect(zustand.entwuerfe[0].angebot).toBe('Checkliste für die Citrix-Migration');
 });
 
-test('post in einer Serie: zählt die Folgen der eigenen Entwürfe, unbekannte Serie wird abgelehnt', async () => {
+test('post in einer Serie: zählt die geposteten Folgen der eigenen Entwürfe, unbekannte Serie wird abgelehnt', async () => {
   zustand.einstellungen = { serien: 'Tech-Tipp der Woche' };
   expect((await ablauf.post(umfeld(), { ...eingabe, serie: 'Ausgedacht' })).status).toBe(400);
   await ablauf.post(umfeld(), { ...eingabe, serie: 'Tech-Tipp der Woche' });
   await ablauf.post(umfeld(), { ...eingabe, serie: 'Tech-Tipp der Woche' });
-  expect(zustand.entwuerfe.map((e) => e.serie)).toEqual([{ name: 'Tech-Tipp der Woche', nr: 1 }, { name: 'Tech-Tipp der Woche', nr: 2 }]);
-  expect(zustand.kiAufrufe[1].prompt).toContain('Folge 2');
+  // Nur Gepostetes zählt: zweimal erzeugen ergibt zweimal Folge 1
+  (zustand.entwuerfe[0] as { gepostet?: boolean }).gepostet = true;
+  await ablauf.post(umfeld(), { ...eingabe, serie: 'Tech-Tipp der Woche' });
+  expect(zustand.entwuerfe.map((e) => e.serie?.nr)).toEqual([1, 1, 2]);
+  expect(zustand.kiAufrufe[2].prompt).toContain('Folge 2');
 });
 
 test('post lernt aus den Ergebnissen der eigenen geposteten Entwürfe', async () => {
@@ -432,4 +513,16 @@ test('antworten: drei Vorschläge und bei Stichwort eine Direktnachricht, zählt
   expect(zustand.kiAufrufe[0].prompt).toContain('CHECKLISTE bitte');
   expect(zustand.posts).toBe(0);
   expect((await ablauf.antworten(umfeld(), { kommentar: '  ' })).status).toBe(400);
+});
+
+test('abgeschnittene oder abgelehnte Antwort: eigene Meldung mit Ursache, Buchung zurückgenommen', async () => {
+  zustand.kiAntwort = new KiAbbruch('zu_lang');
+  const lang = await ablauf.post(umfeld(), eingabe);
+  expect(lang.status).toBe(502);
+  expect(lang.body).toMatchObject({ fehler: 'zu_lang' });
+  expect((lang.body as { meldung: string }).meldung).toMatch(/zu lang/);
+  expect(zustand.posts).toBe(0);
+  zustand.kiAntwort = new KiAbbruch('abgelehnt');
+  const nein = await ablauf.post(umfeld(), eingabe);
+  expect(nein.body).toMatchObject({ fehler: 'abgelehnt' });
 });

@@ -3,7 +3,7 @@ import type { Einstellungen, Ergebnis, Profil, Thema, Variante } from '@/lib/pos
 export type Rolle = 'verwalter' | 'mitglied';
 export type Fehlercode =
   | 'nicht_angemeldet' | 'keine_firma' | 'verboten' | 'eingabe' | 'nicht_gefunden' | 'ueberarbeitungen_aufgebraucht'
-  | 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'limit' | 'antwort_unlesbar' | 'unbekannt';
+  | 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'limit' | 'tageslimit' | 'zu_lang' | 'abgelehnt' | 'antwort_unlesbar' | 'unbekannt';
 
 export interface Fehlerkoerper { fehler: Fehlercode; meldung: string; link?: string }
 export interface Antwort { status: number; body?: unknown; strom?: AsyncIterable<string> }
@@ -16,7 +16,7 @@ export interface NeuerEntwurf {
 export interface GespeicherterEntwurf extends NeuerEntwurf { id: string; ueberarbeitungen: number; ergebnis?: Ergebnis | null }
 
 /** Was die App aus den eigenen Entwürfen lernt: Folgen der Serien und gepostete Ergebnisse. */
-export interface Lernstoff { serie: { name: string; nr: number } | null; ergebnis: Ergebnis | null; varianten: Variante[] }
+export interface Lernstoff { serie: { name: string; nr: number } | null; ergebnis: Ergebnis | null; varianten: Variante[]; gepostet?: boolean }
 
 /** Alles, was die Abläufe aus der Datenbank brauchen, immer mit den Rechten der angemeldeten Person. */
 export interface Daten {
@@ -36,8 +36,13 @@ export interface Daten {
   /** Zählt eine Überarbeitung. false, wenn der Entwurf fehlt oder schon fünf Mal überarbeitet wurde. */
   ueberarbeitungZaehlen(id: string): Promise<boolean>;
   entwurfAktualisieren(id: string, varianten: Variante[]): Promise<void>;
-  themenLaden(branche: string, woche: string): Promise<{ themen: unknown; ohne_suche: boolean } | null>;
-  themenSpeichern(branche: string, woche: string, themen: Thema[], ohneSuche: boolean): Promise<void>;
+  /** Gespeicherte Themen der eigenen Firma für Branche, Woche und Suchgebiet ('' = alle Gebiete). */
+  themenLaden(branche: string, woche: string, fokus: string): Promise<{ themen: unknown; ohne_suche: boolean; signatur?: string | null } | null>;
+  themenSpeichern(branche: string, woche: string, fokus: string, themen: Thema[], ohneSuche: boolean, signatur: string): Promise<void>;
+  /** Zählt einen Hilfsaufruf gegen das Tageslimit der Person. */
+  hilfeBuchen(firmaId: string): Promise<{ erlaubt: boolean; limit: number }>;
+  /** Gibt eine gezählte Überarbeitung wieder frei, wenn kein neuer Text gespeichert wurde. */
+  ueberarbeitungZuruecknehmen(id: string): Promise<void>;
   schluesselSetzen(chiffre: string, endung: string): Promise<void>;
   schluesselEntfernen(): Promise<void>;
   limitSetzen(limit: number): Promise<void>;

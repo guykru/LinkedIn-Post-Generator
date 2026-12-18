@@ -23,7 +23,7 @@ export function Anmeldeformular() {
     <form onSubmit={senden} className="field">
       <label htmlFor="email">E-Mail-Adresse</label>
       <input id="email" type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-      {stand === 'fehler' && <p className="fehler" role="alert">Der Link konnte nicht verschickt werden. Prüfe die Adresse und versuche es in einer Minute noch einmal.</p>}
+      {stand === 'fehler' && <p className="fehler" role="alert">Der Link konnte nicht verschickt werden. Prüfe die Adresse und versuche es in einer Minute noch einmal. Neu dabei? Dann braucht es zuerst eine Einladung vom Verwalter deiner Firma.</p>}
       <button className="btn primary" disabled={stand === 'sendet'}>{stand === 'sendet' ? 'Link wird verschickt' : 'Link schicken'}</button>
     </form>
   );

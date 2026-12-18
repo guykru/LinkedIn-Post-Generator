@@ -114,9 +114,9 @@ test('die Übersicht mit Adressen sehen nur Verwalter, und nur für die eigene F
 });
 
 test('Themen gehören zur Firma: speichern nur über die Funktion, die andere Firma sieht sie nicht', async () => {
-  await expect(als(db, a2, () => db.query(`insert into themen (firma_id, branche, woche, themen) values ($1, 'IT', '2026-12-14', '[]')`, [firmaA]))).rejects.toThrow();
-  await als(db, a2, () => db.query(`select themen_speichern('IT', '2026-12-14', '[{"titel":"x"}]'::jsonb, false)`));
-  await als(db, a2, () => db.query(`select themen_speichern('IT', '2026-12-14', '[{"titel":"y"}]'::jsonb, false)`));
+  const woche = `date_trunc('week', (now() at time zone 'Europe/Zurich'))::date`;
+  await expect(als(db, a2, () => db.query(`insert into themen (firma_id, branche, woche, themen) values ($1, 'IT', ${woche}, '[]')`, [firmaA]))).rejects.toThrow();
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${woche}, '', '[{"titel":"x"}]'::jsonb, false, 's')`));
   const eigene = await als(db, a1, () => db.query(`select themen from themen where branche = 'IT'`));
   expect(eigene.rows).toEqual([{ themen: [{ titel: 'x' }] }]);
   const fremd = await als(db, b1, () => db.query(`select * from themen`));

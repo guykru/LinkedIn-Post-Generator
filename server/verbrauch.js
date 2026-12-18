@@ -16,9 +16,12 @@ export function kostenUsd(modell, eingabe, ausgabe) {
 }
 
 // Modell und Monatslimit, wie sie gespeichert sind, mit Vorgaben für alles Fehlende
+// Ohne gespeicherten Wert gilt ein Standardlimit, damit ein frisch eingerichteter Schlüssel nicht unbegrenzt kostet.
+// Ein bewusst gespeichertes 0 heisst: kein Limit.
+export const STANDARD_LIMIT = 20;
 export function kiVorgaben(wert) {
   const w = wert && typeof wert === 'object' ? wert : {};
-  return { modell: Object.hasOwn(MODELLE, w.modell) ? w.modell : STANDARD_MODELL, monatslimit: Number.isFinite(w.monatslimit) && w.monatslimit > 0 ? w.monatslimit : 0 };
+  return { modell: Object.hasOwn(MODELLE, w.modell) ? w.modell : STANDARD_MODELL, monatslimit: Number.isFinite(w.monatslimit) && w.monatslimit >= 0 ? w.monatslimit : STANDARD_LIMIT };
 }
 
 export const monatVon = (datum) => datum.toISOString().slice(0, 7);
