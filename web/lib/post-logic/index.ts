@@ -65,7 +65,10 @@ export interface PostEingabe {
 }
 export const buildPostPrompt = L.buildPostPrompt as (e: PostEingabe) => string;
 export const parseVariants = L.parseVariants as (value: unknown) => { varianten: Variante[]; pruefen: string[] };
-export const buildTopicsPrompt = L.buildTopicsPrompt as (a: { branche: string; heute: string }) => string;
+export const THEMENGEBIETE: string[] = L.THEMENGEBIETE;
+export const FOKUS_MAX: number = L.FOKUS_MAX;
+export const normFokus = L.normFokus as (text: unknown) => string;
+export const buildTopicsPrompt = L.buildTopicsPrompt as (a: { branche: string; heute: string; fokus?: string }) => string;
 export const parseTopics = L.parseTopics as (value: unknown) => Thema[];
 export const buildRefinePrompt = L.buildRefinePrompt as (a: { text: string; wunsch: string; profil?: Profil | null; einstellungen?: E }) => string;
 

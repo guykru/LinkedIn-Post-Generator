@@ -463,3 +463,26 @@ test('buildHookPrompt gibt die frühere Bewertung mit, damit der Massstab gleich
   for (const s of ['ALTERSATZ', 'ALTESURTEIL', 'Note 6', 'denselben Massstab']) assert.ok(p.includes(s), s);
   assert.ok(!L.buildHookPrompt({ text: 'x', profil: {} }).includes('<frueher>'));
 });
+
+test('buildTopicsPrompt ohne Schwerpunkt sucht in allen Bereichen', () => {
+  const p = L.buildTopicsPrompt({ branche: 'IT und Infrastruktur', heute: '2026-12-18' });
+  assert.ok(p.includes('verschiedenen Bereichen'));
+  assert.ok(!p.includes('Schwerpunkt'));
+});
+
+test('buildTopicsPrompt mit Schwerpunkt sucht nur dort und erfindet nichts dazu', () => {
+  const p = L.buildTopicsPrompt({ branche: 'IT und Infrastruktur', heute: '2026-12-18', fokus: 'Citrix' });
+  assert.ok(p.includes('Schwerpunkt: Citrix'));
+  assert.ok(p.includes('nur Themen zu diesem Schwerpunkt'));
+  assert.ok(p.includes('lieber weniger'));
+  assert.ok(!p.includes('verschiedenen Bereichen'));
+});
+
+test('normFokus: «Alles» und Leeres heisst ohne Einschränkung, Eingaben werden gekürzt', () => {
+  assert.equal(L.normFokus('Alles'), '');
+  assert.equal(L.normFokus('  '), '');
+  assert.equal(L.normFokus(null), '');
+  assert.equal(L.normFokus('  Microsoft 365 '), 'Microsoft 365');
+  assert.equal(L.normFokus('x'.repeat(200)).length, L.FOKUS_MAX);
+  assert.ok(L.THEMENGEBIETE[0] === 'Alles' && L.THEMENGEBIETE.length >= 5);
+});

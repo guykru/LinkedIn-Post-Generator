@@ -9,7 +9,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 ## Was es kann
 
 - **Interview statt leerem Blatt:** zwei, drei Stichworte eingeben, drei Rückfragen beantworten, drei Varianten bekommen.
-- **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle.
+- **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle. Das Suchgebiet lässt sich eingrenzen, zum Beispiel auf Sicherheit, Microsoft 365 oder einen eigenen Begriff wie «Backup». «Alles» sucht quer durch die Branche.
 - **Bild zu jedem Post:** quadratisches Bild mit flexunite-Logo, flexunite-Farben und der Kernaussage als Schlagzeile.
 - **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor, jeden mit der Note, die der Post damit bekäme. Ein Klick ersetzt nur die erste Zeile und zeigt die neue Note.
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
@@ -39,6 +39,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 <img src="docs/images/karussell.png" alt="Karussell mit fünf Folien im flexunite-Look, als PDF" width="560">
 
+![Aktuelle Themen mit Suchgebiet](docs/images/themen.png)
+
 ![Redaktionskalender mit den nächsten vier Wochen](docs/images/kalender.png)
 
 ![Kommentar-Helfer mit drei Antworten und Direktnachricht](docs/images/kommentare.png)
@@ -47,6 +49,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Aktuelle Themen mit Suchgebiet: alles durchsuchen wie bisher oder gezielt nach Sicherheit, Microsoft 365, Citrix, Cloud, Netzwerk, KI oder einem eigenen Begriff |
 | 18.12.2026 | Web-App: Schreibvorgaben pro Firma (Ton, Länge, Sprache, Anrede, Emojis, Hashtags, Schlusszeile, verbotene Wörter), Knopf «In LinkedIn öffnen» und die Prüfung «Klingt das nach KI?». Die Web-App nutzt jetzt dieselbe Logik wie die Docker-Version |
 | 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Gezeigt werden nur Einstiege, die besser sind als der jetzige. Nach «Übernehmen» steht die neue Note oben, und eine neue Prüfung misst mit demselben Massstab |
 | 18.12.2026 | Knopf «In LinkedIn öffnen»: öffnet das Beitragsfenster mit dem Text, dort Bild anhängen und posten oder als Entwurf speichern |

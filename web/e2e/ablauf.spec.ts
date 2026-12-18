@@ -187,3 +187,18 @@ test('Schreibvorgaben: Mitglied sieht sie, kann sie aber nicht ändern', async (
   await expect(page.getByLabel('Feste Schlusszeile')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Einstellungen speichern' })).toHaveCount(0);
 });
+
+test('Themen mit Suchgebiet: Eigenes Thema verlangt einen Begriff, die Suche nennt das Gebiet', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/themen');
+  await page.getByRole('button', { name: 'Eigenes' }).click();
+  await page.getByRole('button', { name: 'Aktuelle Themen suchen' }).click();
+  await expect(page.getByText('Schreib ein Thema ins Feld')).toBeVisible();
+  await page.getByLabel('Eigenes Thema').fill('Backup');
+  await page.getByRole('button', { name: 'Aktuelle Themen suchen' }).click();
+  await expect(page.getByText(/Suchgebiet Backup/)).toBeVisible();
+  await page.getByRole('button', { name: 'Alles' }).click();
+  await page.getByRole('button', { name: 'Neu suchen' }).click();
+  await expect(page.getByText(/alle Gebiete/)).toBeVisible();
+});
