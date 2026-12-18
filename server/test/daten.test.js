@@ -58,3 +58,20 @@ test('unbekannte Pfade, kaputte Entwürfe und fremde Seiten werden abgewiesen', 
     assert.deepEqual((await ruf(a, 'GET', LISTE)).json.werte, []);
   } finally { await s.stopp(); }
 }));
+
+test('Einstellungen werden bereinigt gespeichert: Unbekanntes fällt weg, Kaputtes wird zur Vorgabe', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a] = s.adressen;
+  try {
+    const E = 'firma/einstellungen';
+    assert.deepEqual((await ruf(a, 'GET', E)).json, { wert: null });
+    assert.equal((await ruf(a, 'PUT', E, { ton: 'Lustig', emojis: 'quatsch', signatur: 'Mehr auf flexunite.ch', fremd: 1 })).status, 200);
+    const wert = (await ruf(a, 'GET', E)).json.wert;
+    assert.equal(wert.ton, 'Lustig');
+    assert.equal(wert.emojis, 'keine');
+    assert.equal(wert.signatur, 'Mehr auf flexunite.ch');
+    assert.equal(wert.hashtagZahl, 3);
+    assert.ok(!('fremd' in wert));
+    for (const w of [null, [], 'x']) assert.equal((await ruf(a, 'PUT', E, w)).status, 400, JSON.stringify(w));
+  } finally { await s.stopp(); }
+}));

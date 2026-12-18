@@ -141,6 +141,24 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 0 0 8px; }
 td { padding: 9px 12px 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 
+/* ---------- Hook-Check und Karussell ---------- */
+.hook { border-color: #33421c; }
+.note { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; row-gap: 6px; align-items: center; }
+.note .zahl { grid-row: 1 / span 2; font-size: 54px; font-weight: 900; letter-spacing: -2px; line-height: 1; color: var(--green); }
+.note .zahl span { font-size: 16px; font-weight: 600; letter-spacing: 0; color: var(--dim); }
+.note .knoten { display: flex; gap: 4px; align-self: end; }
+.note .knoten span { width: 12px; height: 12px; border: 1.5px solid #4a5a3c; }
+.note .knoten span.an { background: var(--green); border-color: var(--green); }
+.vorschlaege { list-style: none; padding: 0 !important; display: flex; flex-direction: column; }
+.vorschlaege li { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
+.vorschlaege li p { font-weight: 600; }
+.vorschlaege .btn { flex: none; }
+.folien { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.folie { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.folie canvas { width: 100%; height: auto; aspect-ratio: 4 / 5; border: 1px solid var(--line-strong); }
+.folie input[type="text"], .folie textarea { font-size: 13px; padding: 7px 9px; min-height: 0; }
+.folie textarea { min-height: 70px; }
+
 /* ---------- Meldungen ---------- */
 .notice { padding: 12px 14px; border: 1px solid #6b5a1c; background: #17130a; border-radius: var(--radius); color: #f2e3b0; font-size: 14px; }
 .fehler { padding: 12px 14px; border: 1px solid #7a2a1c; background: #1a0c08; border-radius: var(--radius); color: #ffd2c7; font-size: 14px; }

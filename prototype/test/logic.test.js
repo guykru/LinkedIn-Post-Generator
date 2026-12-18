@@ -123,3 +123,106 @@ test('wrapText bricht nach Breite um', () => {
   assert.deepEqual(L.wrapText('   ', 5, m), []);
   assert.deepEqual(L.wrapText(null, 5, m), []);
 });
+
+// ---------- Einstellungen ----------
+test('normEinstellungen füllt Vorgaben und verwirft Unbekanntes und Kaputtes', () => {
+  assert.deepEqual(L.normEinstellungen(null), L.VORGABE_EINSTELLUNGEN);
+  const e = L.normEinstellungen({ ton: 'Lustig', emojis: 'quatsch', hashtagZahl: 99, hashtagsFest: 5, signatur: '  Mehr auf flexunite.ch  ', fremd: 1 });
+  assert.equal(e.ton, 'Lustig');
+  assert.equal(e.emojis, L.VORGABE_EINSTELLUNGEN.emojis);
+  assert.equal(e.hashtagZahl, 5);
+  assert.equal(e.hashtagsFest, '');
+  assert.equal(e.signatur, 'Mehr auf flexunite.ch');
+  assert.ok(!('fremd' in e));
+  assert.equal(L.normEinstellungen({ hashtagZahl: '2' }).hashtagZahl, 2);
+  assert.equal(L.normEinstellungen({ hashtagZahl: -3 }).hashtagZahl, 0);
+  assert.equal(L.normEinstellungen({ signatur: 'Stra\u00dfe' }).signatur, 'Strasse');
+});
+
+test('hashtagListe macht aus freiem Text saubere Hashtags ohne Doppelte', () => {
+  assert.deepEqual(L.hashtagListe('flexunite, #Citrix  #citrix it-betrieb'), ['#flexunite', '#Citrix', '#itbetrieb']);
+  assert.deepEqual(L.hashtagListe(''), []);
+});
+
+test('Emoji-, Hashtag- und Signatur-Einstellungen stehen im Auftrag', () => {
+  const mk = (einstellungen) => L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [], einstellungen });
+  assert.ok(mk({ emojis: 'keine' }).includes('Keine Emojis'));
+  assert.ok(mk({ emojis: 'viele' }).includes('Emojis sind erwünscht'));
+  assert.ok(mk({ hashtagZahl: 0 }).includes('Keine Hashtags'));
+  assert.ok(mk({ hashtagZahl: 5 }).includes('Höchstens 5 Hashtags'));
+  assert.ok(mk({ hashtagsFest: 'flexunite citrix' }).includes('#flexunite #citrix'));
+  assert.ok(mk({ signatur: 'Mehr auf flexunite.ch' }).includes('Mehr auf flexunite.ch'));
+  assert.ok(mk(undefined).includes('Höchstens 3 Hashtags'));
+  assert.ok(L.buildRefinePrompt({ text: 'x', wunsch: 'Kürzer', profil: {}, einstellungen: { emojis: 'viele' } }).includes('Emojis sind erwünscht'));
+});
+
+test('abschluss setzt Signatur vor die Hashtags und ergänzt feste Hashtags', () => {
+  const e = { signatur: 'Mehr auf flexunite.ch', hashtagsFest: 'flexunite', hashtagZahl: 3 };
+  assert.equal(L.abschluss('Text.\n\n#Citrix #IT', e), 'Text.\n\nMehr auf flexunite.ch\n\n#Citrix #IT #flexunite');
+  assert.equal(L.abschluss('Text.', e), 'Text.\n\nMehr auf flexunite.ch\n\n#flexunite');
+  const fertig = 'Text.\n\nMehr auf flexunite.ch\n\n#Flexunite';
+  assert.equal(L.abschluss(fertig, e), fertig);
+  assert.equal(L.abschluss('Text.\n\n#a', {}), 'Text.\n\n#a');
+  assert.equal(L.abschluss('Text.', { hashtagsFest: 'flexunite', hashtagZahl: 0 }), 'Text.');
+});
+
+// ---------- Hook-Check ----------
+test('hookVon und mitNeuemHook arbeiten mit der ersten Zeile', () => {
+  assert.equal(L.hookVon('\n  Montag, 7 Uhr.  \n\nRest'), 'Montag, 7 Uhr.');
+  assert.equal(L.mitNeuemHook('Alt.\n\nRest bleibt.', 'Neu!'), 'Neu!\n\nRest bleibt.');
+  assert.equal(L.mitNeuemHook('Nur eine Zeile', 'Neu'), 'Neu');
+  assert.equal(L.hookVon(''), '');
+});
+
+test('buildHookPrompt nennt den ersten Satz, den Post und die Ehrlichkeitsregel', () => {
+  const p = L.buildHookPrompt({ text: 'Montag, 7 Uhr.\n\nALLESANDERE', profil });
+  for (const s of ['Montag, 7 Uhr.', 'ALLESANDERE', 'Erfinde keine', '"note"', '"vorschlaege"', 'disruptiv']) assert.ok(p.includes(s), s);
+  assert.ok(!p.includes('\u00df'));
+});
+
+test('parseHook liefert Note, Urteil und bis zu drei Vorschläge', () => {
+  const r = L.parseHook({ note: 6.6, urteil: ' Solide. ', vorschlaege: [' A ', '', 'B', 'C', 'D', 4] });
+  assert.deepEqual(r, { note: 7, urteil: 'Solide.', vorschlaege: ['A', 'B', 'C'] });
+  assert.equal(L.parseHook({ note: 55, urteil: '', vorschlaege: ['A'] }).note, 10);
+  assert.equal(L.parseHook({ note: '4', urteil: '', vorschlaege: ['A'] }).note, 4);
+  assert.throws(() => L.parseHook({ note: 'gut', vorschlaege: ['A'] }));
+  assert.throws(() => L.parseHook({ note: 5, vorschlaege: [] }));
+  assert.throws(() => L.parseHook(null));
+});
+
+// ---------- Karussell ----------
+test('buildCarouselPrompt enthält den Post, das Format und die Ehrlichkeitsregel', () => {
+  const p = L.buildCarouselPrompt({ text: 'MEINPOST' });
+  for (const s of ['MEINPOST', '"folien"', 'Erfinde keine', 'Schweizer Rechtschreibung']) assert.ok(p.includes(s), s);
+});
+
+test('parseSlides behält gültige Folien, kürzt und verlangt mindestens drei', () => {
+  const r = L.parseSlides({ folien: [{ titel: ' Eins ', text: ' a ' }, { titel: 'Zwei' }, { titel: '', text: 'ohne Titel' }, 'kaputt', { titel: 'T'.repeat(200), text: 'x'.repeat(900) },
+    ...Array.from({ length: 10 }, (_, i) => ({ titel: 'F' + i, text: '' }))] });
+  assert.equal(r.length, L.FOLIEN_MAX);
+  assert.deepEqual(r[0], { titel: 'Eins', text: 'a' });
+  assert.deepEqual(r[1], { titel: 'Zwei', text: '' });
+  assert.ok(r[2].titel.length <= 70 && r[2].titel.endsWith('…'));
+  assert.ok(r[2].text.length <= 260);
+  assert.throws(() => L.parseSlides({ folien: [{ titel: 'A' }, { titel: 'B' }] }));
+  assert.throws(() => L.parseSlides(undefined));
+});
+
+test('baueBilderPdf baut ein PDF mit einer Seite je Bild und stimmigem Verzeichnis', () => {
+  const jpeg = (n) => Uint8Array.from([0xff, 0xd8, n, n, n, 0xff, 0xd9]);
+  const pdf = L.baueBilderPdf([{ jpeg: jpeg(1), breite: 1080, hoehe: 1350 }, { jpeg: jpeg(2), breite: 1080, hoehe: 1350 }]);
+  assert.ok(pdf instanceof Uint8Array);
+  const s = Buffer.from(pdf).toString('latin1');
+  assert.ok(s.startsWith('%PDF-1.4'));
+  assert.ok(s.trimEnd().endsWith('%%EOF'));
+  assert.ok(s.includes('/Count 2'));
+  assert.equal(s.match(/\/Subtype \/Image/g).length, 2);
+  assert.ok(s.includes('/MediaBox [0 0 810 1012.5]'));
+  assert.ok(s.includes('\u00ff\u00d8\u0002\u0002\u0002\u00ff\u00d9'));
+  // Jeder Eintrag im Verzeichnis zeigt genau auf den Anfang seines Objekts
+  const start = Number(s.match(/startxref\n(\d+)/)[1]);
+  assert.ok(s.slice(start).startsWith('xref\n0 9\n'));
+  const zeilen = s.slice(start).split('\n').slice(2, 11);
+  zeilen.slice(1).forEach((z, i) => assert.ok(s.slice(Number(z.slice(0, 10))).startsWith((i + 1) + ' 0 obj'), 'Objekt ' + (i + 1)));
+  assert.throws(() => L.baueBilderPdf([]));
+});

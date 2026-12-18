@@ -5,7 +5,7 @@ const MODEL = 'claude-fable-5-2';
 const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['profil', 'Firmenprofil']];
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
-if (SERVER) VIEWS.push(['einstellungen', 'Einstellungen']);
+VIEWS.push(['einstellungen', 'Einstellungen']);
 const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Neu schreiben'];
 
 const state = {
@@ -15,6 +15,7 @@ const state = {
   result: null, v: 0,
   themen: null, themenStand: '', themenOhneSuche: false, meinung: {},
   profil: { was: '', wen: '', tabu: '' }, stil: '',
+  e: L.normEinstellungen(null), fGeaendert: false,
   drafts: [],
   schluessel: null,
   version: null,
@@ -22,7 +23,7 @@ const state = {
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
 let hint = null;      // kurze Bestätigung
-const dirty = { profil: false, stil: false };
+const dirty = { profil: false, stil: false, e: false };
 const store = { db: null, uid: null, remote: false };
 
 const $main = document.getElementById('main');
@@ -84,6 +85,7 @@ async function run(label, fn) {
 function loadLocal() {
   state.profil = Object.assign(state.profil, local.get('profil', {}));
   state.stil = local.get('stil', '');
+  state.e = L.normEinstellungen(local.get('einstellungen', null));
   state.drafts = local.get('drafts', []);
   const t = local.get('themen', null);
   if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; }
@@ -105,7 +107,13 @@ async function ladeVomServer() {
   }
   // Auch ohne alte Entwürfe festhalten, dass die Übernahme erledigt ist. Sonst käme später Gelöschtes zurück.
   local.set('offen', []);
-  const [p, e, d] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get()]);
+  const [p, e, d, ein] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('firma/einstellungen').get()]);
+  if (!dirty.e) {
+    // Einmalig: Einstellungen, die bisher nur in diesem Browser lagen, auf den Server heben
+    if (!ein.exists && local.get('einstellungen', null)) await db.doc('firma/einstellungen').set(state.e);
+    else if (ein.exists) state.e = L.normEinstellungen(ein.data());
+    local.set('einstellungen', state.e); wendeVorgabenAn();
+  }
   const uebernommen = local.get('profilUebernommen', false);
   // Einmalig: Felder, die auf dem Server noch leer sind, aus diesem Browser ergänzen
   const alt = uebernommen ? {} : Object.assign({ stil: local.get('stil', '') }, local.get('profil', {}));
@@ -121,12 +129,28 @@ async function ladeVomServer() {
   state.drafts = d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
   local.set('drafts', state.drafts.slice(0, 50));
 }
+// Die Vorgaben für Ton, Länge und Branche gelten, bis jemand im Formular selbst etwas wählt
+function wendeVorgabenAn() {
+  if (state.fGeaendert) return;
+  Object.assign(state.f, { ton: state.e.ton, laenge: state.e.laenge, branche: state.e.branche });
+}
+async function saveEinstellungen() {
+  err = null; state.e = L.normEinstellungen(state.e);
+  if (SERVER) {
+    try { await store.db.doc('firma/einstellungen').set(state.e); }
+    catch { hint = null; err = 'Der Server ist nicht erreichbar. Die Einstellungen sind noch nicht gespeichert, versuche es noch einmal.'; render(); return; }
+  }
+  local.set('einstellungen', state.e);
+  dirty.e = false; state.fGeaendert = false; wendeVorgabenAn();
+  hint = SERVER ? 'Einstellungen gespeichert. Sie gelten ab dem nächsten Post, auf allen Geräten.' : 'Einstellungen in diesem Browser gespeichert. Sie gelten ab dem nächsten Post.';
+  render();
+}
 // Holt Änderungen anderer Geräte, aber nie, während jemand schreibt oder Claude arbeitet
 async function frischeAuf() {
   if (!SERVER || !store.db || busy) return;
   try { await ladeVomServer(); store.remote = true; } catch { return; }
   const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-  if (!busy && !tippt && (state.view === 'entwuerfe' || state.view === 'profil')) render();
+  if (!busy && !tippt && (state.view === 'entwuerfe' || state.view === 'profil' || state.view === 'einstellungen')) render();
 }
 async function initStore() {
   try {
@@ -191,8 +215,8 @@ async function deleteDraft(id) {
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
-  if (view === 'einstellungen') ladeVersion();
-  if (view === 'entwuerfe' || view === 'profil') frischeAuf();
+  if (view === 'einstellungen' && SERVER) ladeVersion();
+  if (view === 'entwuerfe' || view === 'profil' || view === 'einstellungen') frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -213,9 +237,10 @@ function writePost(thema) {
       stichworte: state.f.stich, ton: state.f.ton, laenge: state.f.laenge, branche: state.f.branche,
       profil: state.profil, stil: state.stil,
       antworten: state.fragen.map((frage, i) => ({ frage, antwort: state.antworten[i] })),
-      thema: thema || null, meinung: thema ? state.meinung[thema.titel] : '',
+      thema: thema || null, meinung: thema ? state.meinung[thema.titel] : '', einstellungen: state.e,
     }));
     const parsed = L.parseVariants(value);
+    for (const v of parsed.varianten) v.text = L.abschluss(v.text, state.e);
     state.result = {
       id: newId(), erstellt: new Date().toISOString(),
       titel: thema ? thema.titel : L.clip(state.f.stich).slice(0, 80), ton: state.f.ton,
@@ -232,11 +257,34 @@ function refine(wunsch) {
   run('Claude überarbeitet den Post: ' + wunsch, async () => {
     const s = await needSample();
     const target = document.getElementById('post');
-    const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil }),
+    const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil, einstellungen: state.e }),
       { model: MODEL, modelTier: 'complex', cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
     const text = L.ohneEszett(String(res.text || '')).trim();
     if (!text) throw new Error('Claude hat keinen Text geliefert. Versuche es noch einmal.');
-    r.varianten[state.v].text = text;
+    // Der Einstieg kann sich geändert haben: eine alte Bewertung und alte Folien passen nicht mehr
+    Object.assign(r.varianten[state.v], { text: L.abschluss(text, state.e), hook: null, folien: null });
+    await saveDraft(r);
+  });
+}
+function hookCheck() {
+  const r = state.result; if (!r) return;
+  const v = r.varianten[state.v];
+  run('Claude prüft den ersten Satz', async () => {
+    v.hook = L.parseHook(await askJson(L.buildHookPrompt({ text: v.text, profil: state.profil, einstellungen: state.e }), { modelTier: 'default' }));
+    await saveDraft(r);
+  });
+}
+function nimmHook(vorschlag) {
+  const r = state.result; const v = r.varianten[state.v];
+  v.text = L.mitNeuemHook(v.text, vorschlag); v.hook = null;
+  hint = 'Neuer Einstieg übernommen. Lies den Übergang zum zweiten Satz einmal gegen.';
+  saveDraft(r); render();
+}
+function karussell() {
+  const r = state.result; if (!r) return;
+  const v = r.varianten[state.v];
+  run('Claude verteilt den Post auf Folien', async () => {
+    v.folien = L.parseSlides(await askJson(L.buildCarouselPrompt({ text: v.text, einstellungen: state.e }), { modelTier: 'default' }));
     await saveDraft(r);
   });
 }
@@ -373,6 +421,71 @@ async function drawBild(canvas, zeile) {
   const by = S - P - 14; ctx.fillStyle = BILD.green; ctx.fillRect(P, by, 28, 28);
   ctx.fillRect(P + 28, by + 11, S - 2 * P - 56, 6); ctx.fillRect(S - P - 28, by, 28, 28);
 }
+// ---------- Karussell: Folien im Hochformat 4:5 ----------
+const FOLIE = { w: 1080, h: 1350, pad: 88 };
+async function drawFolie(canvas, folie, i, n) {
+  const { w: W, h: H, pad: P } = FOLIE; canvas.width = W; canvas.height = H;
+  try { await Promise.all(['900 96px', '800 48px', '500 44px'].map((f) => document.fonts.load(f + ' "Schibsted Grotesk"'))); } catch { /* Ersatzschrift */ }
+  const ctx = canvas.getContext('2d'); const breit = W - 2 * P; const erste = i === 0;
+  ctx.fillStyle = BILD.bg; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W * 0.6, H * 0.42, 0, W * 0.6, H * 0.42, W * 0.85);
+  g.addColorStop(0, BILD.glow); g.addColorStop(1, 'rgba(5,7,5,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  drawLogo(ctx, P, P + 40, 46);
+  ctx.font = '600 34px ' + BILD.font; ctx.fillStyle = '#8d9c80'; ctx.textAlign = 'right';
+  ctx.fillText((i + 1) + ' / ' + n, W - P, P + 40); ctx.textAlign = 'left';
+  // Titel: so gross, wie er in fünf Zeilen passt
+  let size = erste ? 124 : 88, titel = [];
+  for (; size >= 52; size -= 6) {
+    ctx.font = '900 ' + size + 'px ' + BILD.font;
+    titel = L.wrapText(folie.titel, breit, (t) => ctx.measureText(t).width);
+    if (titel.length <= 5 && titel.every((t) => ctx.measureText(t).width <= breit)) break;
+  }
+  ctx.font = '500 44px ' + BILD.font;
+  const text = L.wrapText(folie.text, breit, (t) => ctx.measureText(t).width).slice(0, 9);
+  const hoehe = titel.length * size * 1.1 + (text.length ? 44 + text.length * 62 : 0);
+  let y = Math.max(P + 150, erste ? (H - hoehe) / 2 - 20 : P + 210);
+  if (!erste) { ctx.fillStyle = BILD.green; ctx.fillRect(P, y - 56, 28, 28); }
+  ctx.fillStyle = BILD.white; ctx.font = '900 ' + size + 'px ' + BILD.font;
+  for (const t of titel) { ctx.fillText(t, P, y + size * 0.82); y += size * 1.1; }
+  y += 44; ctx.font = '500 44px ' + BILD.font; ctx.fillStyle = '#c9d4bf';
+  for (const t of text) { ctx.fillText(t, P, y + 36); y += 62; }
+  // Knotenlinie unten: ein Knoten je Folie, gefüllt bis zur aktuellen
+  const by = H - P - 14; const schritt = n > 1 ? (breit - 28) / (n - 1) : 0;
+  ctx.fillStyle = '#2a3620'; ctx.fillRect(P + 14, by + 11, breit - 28, 6);
+  ctx.fillStyle = BILD.green; ctx.fillRect(P + 14, by + 11, schritt * i, 6);
+  for (let k = 0; k < n; k++) {
+    const x = P + schritt * k;
+    ctx.fillStyle = k <= i ? BILD.green : BILD.bg; ctx.fillRect(x, by, 28, 28);
+    if (k > i) { ctx.strokeStyle = '#4a5a3c'; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, by + 1.5, 25, 25); }
+  }
+  if (i === n - 1 && state.e.signatur) {
+    ctx.font = '700 38px ' + BILD.font; ctx.fillStyle = BILD.green;
+    ctx.fillText(L.wrapText(state.e.signatur, breit, (t) => ctx.measureText(t).width)[0] || '', P, by - 44);
+  }
+}
+function redrawFolien() {
+  const r = state.result; const folien = r && r.varianten[state.v] && r.varianten[state.v].folien;
+  if (!folien) return;
+  folien.forEach((f, i) => { const c = document.getElementById('folie' + i); if (c) drawFolie(c, f, i, folien.length); });
+}
+async function savePdf() {
+  const folien = state.result.varianten[state.v].folien;
+  try {
+    const seiten = [];
+    for (let i = 0; i < folien.length; i++) {
+      const c = document.createElement('canvas');
+      await drawFolie(c, folien[i], i, folien.length);
+      const blob = await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.92));
+      seiten.push({ jpeg: new Uint8Array(await blob.arrayBuffer()), breite: FOLIE.w, hoehe: FOLIE.h });
+    }
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!dl) throw new Error('nicht verfügbar');
+    await dl.save({ filename: 'linkedin-karussell.pdf', data: new Blob([L.baueBilderPdf(seiten)], { type: 'application/pdf' }) });
+    hint = 'PDF gespeichert. Wähl in LinkedIn beim Post «Dokument hinzufügen» und lade es hoch.';
+  } catch { hint = null; err = 'Das PDF liess sich hier nicht speichern. Versuche es in einem anderen Browser.'; }
+  renderStatus();
+}
 function redrawBild() {
   const c = document.getElementById('bild'); const r = state.result;
   if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '');
@@ -408,8 +521,8 @@ function statusBlock() {
 function renderStatus() { const old = document.getElementById('status'); if (old) old.replaceWith(statusBlock()); }
 function tonUndLaenge() {
   return h('div', { class: 'split' },
-    chips('Ton', L.TOENE, state.f.ton, (o) => { state.f.ton = o; }),
-    chips('Länge', L.LAENGEN, state.f.laenge, (o) => { state.f.laenge = o; }));
+    chips('Ton', L.TOENE, state.f.ton, (o) => { state.f.ton = o; state.fGeaendert = true; }),
+    chips('Länge', L.LAENGEN, state.f.laenge, (o) => { state.f.laenge = o; state.fGeaendert = true; }));
 }
 function steps() {
   return h('ol', { class: 'steps', 'aria-label': 'Schritte' }, ['Stichworte', 'Rückfragen', 'Varianten'].map((l, i) =>
@@ -452,21 +565,47 @@ function viewResult() {
         h('div', { class: 'preview' },
           h('div', { class: 'who' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, 'in'), h('div', null, h('strong', null, 'Vorschau'), h('small', null, 'So erscheint der Text auf LinkedIn'))),
           h('p', { class: 'post', id: 'post' }, v.text)),
+        v.hook ? hookKarte(v) : null,
         h('div', { class: 'card' }, h('h2', null, 'Bild zum Post'),
           h('p', { class: 'small' }, 'Mit Logo und Farben von flexunite. Lade es herunter und häng es in LinkedIn an den Post an.'),
           h('canvas', { id: 'bild', class: 'bild', width: '1200', height: '1200', role: 'img', 'aria-label': 'Bild zum Post mit flexunite-Logo und der Schlagzeile' }),
           h('div', { class: 'field' }, h('label', { for: 'bildzeile' }, 'Schlagzeile auf dem Bild'),
             h('input', { type: 'text', id: 'bildzeile', value: v.bildzeile || '', maxlength: String(L.BILDZEILE_MAX), oninput: (e) => { v.bildzeile = L.ohneEszett(e.target.value); redrawBild(); }, onchange: () => saveDraft(r) })),
-          h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: saveBild }, 'Bild herunterladen'))),
+          h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: saveBild }, 'Bild herunterladen')),
+        v.folien ? karussellKarte(r, v) : null),
       h('div', { class: 'tools' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: (e) => copyPost(e.currentTarget) }, 'Text kopieren'),
         h('div', { class: 'pair' }, WUENSCHE.map((w) => h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => refine(w) }, w))),
+        h('button', { class: 'btn outline', type: 'button', disabled: !!busy, onclick: hookCheck }, v.hook ? 'Ersten Satz neu prüfen' : 'Ersten Satz prüfen'),
+        h('button', { class: 'btn outline', type: 'button', disabled: !!busy, onclick: karussell }, v.folien ? 'Karussell neu erstellen' : 'Karussell-PDF erstellen'),
         statusBlock(),
         h('div', { class: 'card check' }, h('h2', null, 'Bitte vor dem Posten prüfen'),
           r.pruefen.length ? h('ul', null, r.pruefen.map((p) => h('li', null, p))) : h('p', { class: 'small' }, 'Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.'),
           r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
+}
+function hookKarte(v) {
+  const k = v.hook;
+  return h('div', { class: 'card hook' },
+    h('div', { class: 'note' },
+      h('div', { class: 'zahl', role: 'img', 'aria-label': 'Note ' + k.note + ' von 10' }, String(k.note), h('span', null, ' / 10')),
+      h('div', { class: 'knoten', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('span', { class: i < k.note ? 'an' : null }))),
+      h('div', null, h('h2', null, 'Dein erster Satz'), h('p', { class: 'small' }, '«' + L.hookVon(v.text) + '»'))),
+    k.urteil ? h('p', null, k.urteil) : null,
+    h('p', { class: 'dim' }, 'Stärkere Einstiege. Ein Klick ersetzt nur die erste Zeile, der Rest bleibt.'),
+    h('ul', { class: 'vorschlaege' }, k.vorschlaege.map((s) => h('li', null, h('p', null, s),
+      h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => nimmHook(s) }, 'Übernehmen')))));
+}
+function karussellKarte(r, v) {
+  const n = v.folien.length;
+  return h('div', { class: 'card' }, h('h2', null, 'Karussell mit ' + n + ' Folien'),
+    h('p', { class: 'small' }, 'Texte lassen sich hier noch anpassen. Das PDF lädst du in LinkedIn als Dokument zum Post hoch.'),
+    h('div', { class: 'folien' }, v.folien.map((f, i) => h('div', { class: 'folie' },
+      h('canvas', { id: 'folie' + i, width: '1080', height: '1350', role: 'img', 'aria-label': 'Folie ' + (i + 1) + ' von ' + n + ': ' + f.titel }),
+      h('input', { type: 'text', 'aria-label': 'Titel der Folie ' + (i + 1), value: f.titel, maxlength: '70', oninput: (e) => { f.titel = L.ohneEszett(e.target.value); drawFolie(document.getElementById('folie' + i), f, i, n); }, onchange: () => saveDraft(r) }),
+      h('textarea', { 'aria-label': 'Text der Folie ' + (i + 1), rows: '3', value: f.text, maxlength: '260', oninput: (e) => { f.text = L.ohneEszett(e.target.value); drawFolie(document.getElementById('folie' + i), f, i, n); }, onchange: () => saveDraft(r) })))),
+    h('button', { class: 'btn primary small', type: 'button', style: 'align-self: flex-start', onclick: savePdf }, 'PDF herunterladen'));
 }
 function viewThemen() {
   const list = state.themen || [];
@@ -514,12 +653,37 @@ function viewProfil() {
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
+function setze(feld, wert) { state.e[feld] = wert; dirty.e = true; }
+function zeile(id, label, feld, placeholder, hilfe) {
+  return h('div', { class: 'field' }, h('label', { for: id }, label),
+    h('input', { type: 'text', id, value: state.e[feld], maxlength: '200', placeholder, oninput: (e) => setze(feld, e.target.value) }),
+    hilfe ? h('p', { class: 'dim' }, hilfe) : null);
+}
+function schreibvorgaben() {
+  const e = state.e;
+  return h('div', { class: 'panel' },
+    h('div', null, h('h2', null, 'Vorgaben für neue Posts'), h('p', { class: 'small' }, 'Damit startet das Formular. Beim einzelnen Post lässt sich beides weiter ändern.')),
+    h('div', { class: 'split' },
+      chips('Ton', L.TOENE, e.ton, (o) => setze('ton', o)),
+      chips('Länge', L.LAENGEN, e.laenge, (o) => setze('laenge', o))),
+    h('div', { class: 'trenner' }),
+    h('div', null, h('h2', null, 'Emojis, Hashtags und Schlusszeile')),
+    h('div', { class: 'split' },
+      chips('Emojis', L.EMOJIS, e.emojis, (o) => setze('emojis', o)),
+      chips('Hashtags pro Post', ['0', '1', '2', '3', '4', '5'], String(e.hashtagZahl), (o) => setze('hashtagZahl', Number(o)))),
+    e.hashtagZahl > 0 ? zeile('e-fest', 'Feste Hashtags der Firma', 'hashtagsFest', 'z. B. flexunite ITBetrieb', 'Stehen in jedem Post und zählen zur Anzahl oben. Mit Leerzeichen trennen.') : null,
+    zeile('e-signatur', 'Feste Schlusszeile', 'signatur', 'z. B. Mehr auf flexunite.ch', 'Steht als eigene Zeile am Ende jedes Posts, vor den Hashtags, und auf der letzten Karussell-Folie. Leer lassen für keine.'));
+}
 function viewEinstellungen() {
   const s = state.schluessel;
   const stand = { app: 'Ein Schlüssel ist hinterlegt.', env: 'Ein Schlüssel aus der Datei .env ist in Gebrauch.' };
   return h('div', { class: 'col' },
-    h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, 'Damit Claude Posts schreiben kann, braucht die App einen Anthropic-API-Schlüssel. Die Aufrufe werden über dein Anthropic-Konto abgerechnet.')),
+    h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
+    schreibvorgaben(),
+    statusBlock(),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern')),
     s ? h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
+      h('p', { class: 'small' }, 'Damit Claude Posts schreiben kann, braucht die App einen Anthropic-API-Schlüssel. Die Aufrufe werden über dein Anthropic-Konto abgerechnet.'),
       h('p', { class: 'small' }, stand[s.quelle] || 'Es ist noch kein Schlüssel hinterlegt.'),
       s.aenderbar ? [
         h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
@@ -529,15 +693,14 @@ function viewEinstellungen() {
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
       ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')) : null,
-    versionBlock(),
-    statusBlock());
+    SERVER ? versionBlock() : null);
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
   $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(view());
-  redrawBild();
+  redrawBild(); redrawFolien();
 }
 
 // ---------- Start ----------
@@ -547,7 +710,9 @@ function start(saved) {
     for (const k of ['view', 'step', 'f', 'fragen', 'antworten', 'result', 'v', 'meinung']) if (saved[k] !== undefined) state[k] = saved[k];
     if (saved.profil) { state.profil = saved.profil; dirty.profil = true; }
     if (typeof saved.stil === 'string') { state.stil = saved.stil; dirty.stil = true; }
+    if (saved.f) state.fGeaendert = true;
   }
+  wendeVorgabenAn();
   const fromHash = location.hash.slice(1);
   if (VIEWS.some(([id]) => id === fromHash)) state.view = fromHash;
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });

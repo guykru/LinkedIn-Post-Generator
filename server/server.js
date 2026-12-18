@@ -4,7 +4,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { ENTWUERFE, pruefungFuer } from './daten.js';
+import { ENTWUERFE, bereinigt, pruefungFuer } from './daten.js';
 
 const MODEL = 'claude-fable-5-2';
 const MAX_BODY = 100_000;
@@ -163,7 +163,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     else if (req.method === 'PUT' && passt) {
       const wert = await liesJson(req);
       if (!passt(wert)) throw new Meldung('ungueltig', 'Diese Daten lassen sich nicht speichern.', 400);
-      daten.setze(pfad, wert);
+      daten.setze(pfad, bereinigt(pfad, wert));
     } else if (req.method === 'DELETE' && passt) {
       pruefeHerkunft(req);
       daten.loesche(pfad);

@@ -1,16 +1,22 @@
 // Gemeinsamer Speicher für Firmenprofil, Stilvorlage und Entwürfe. Alle Geräte im Netz sehen dieselben Daten.
 import { DatabaseSync } from 'node:sqlite';
+import { normEinstellungen } from '../prototype/logic.js';
 
 export const PROFIL = 'firma/profil';
+export const EINSTELLUNGEN = 'firma/einstellungen';
 export const STIL = 'data/users/lokal/einstellungen';
 export const ENTWUERFE = 'data/users/lokal/lists/entwuerfe';
 
 const objekt = (w) => !!w && typeof w === 'object' && !Array.isArray(w);
 const nurTexte = (w, felder) => objekt(w) && Object.entries(w).every(([k, v]) => felder.includes(k) && typeof v === 'string');
 
+// Bringt einen Wert vor dem Speichern in Form. Einstellungen behalten nur bekannte Felder mit gültigen Werten.
+export const bereinigt = (pfad, wert) => (pfad === EINSTELLUNGEN ? normEinstellungen(wert) : wert);
+
 // Was an dieser Stelle gespeichert werden darf: liefert eine Prüfung für den Inhalt, oder null für unbekannte Pfade
 export function pruefungFuer(pfad) {
   if (pfad === PROFIL) return (w) => nurTexte(w, ['was', 'wen', 'tabu']);
+  if (pfad === EINSTELLUNGEN) return objekt;
   if (pfad === STIL) return (w) => nurTexte(w, ['stil']);
   const id = pfad.startsWith(ENTWUERFE + '/') ? pfad.slice(ENTWUERFE.length + 1) : '';
   if (!/^[\w-]{1,40}$/.test(id)) return null;
