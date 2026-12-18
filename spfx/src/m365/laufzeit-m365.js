@@ -44,15 +44,21 @@ export function baueLaufzeit({ speicher, neuerClient, jetzt = () => new Date() }
     return { monat, ...monatsstand(zeilenVon((alle || {})[monat])), ...kiVorgaben(ki), aenderbar: true, modelle: modellListe() };
   }
 
-  let client = null; let geladen = false;
+  let client = null; let geladen = false; let anderesGeraet = false;
   async function holeClient() {
-    if (!geladen) { const s = await speicher.schluessel.lies(); client = s ? neuerClient(s) : null; geladen = true; }
+    if (!geladen) {
+      const s = await speicher.schluessel.lies();
+      client = s ? neuerClient(s) : null;
+      anderesGeraet = !s && !!speicher.schluessel.anderesGeraet && await speicher.schluessel.anderesGeraet();
+      geladen = true;
+    }
     return client;
   }
-  const schluesselStand = () => ({ quelle: client ? 'app' : null, aenderbar: true });
+  const schluesselStand = () => ({ quelle: client ? 'app' : null, aenderbar: true, ...(anderesGeraet && !client ? { anderesGeraet: true } : {}) });
 
   async function sample(prompt, { onText, webSearch, modelTier } = {}) {
     const c = await holeClient();
+    if (!c && anderesGeraet) throw fehler('kein_schluessel', 'Dein Anthropic-Schlüssel ist verschlüsselt und auf diesem Gerät noch nicht freigeschaltet. Gib ihn unter «Einstellungen» hier einmal neu ein.');
     if (!c) throw fehler('kein_schluessel', 'Es ist noch kein Anthropic-API-Schlüssel hinterlegt. Ohne ihn kann die App keine Posts schreiben. Trag ihn unter «Einstellungen» ein.');
     const s = await stand();
     if (s.monatslimit > 0 && s.kosten >= s.monatslimit) throw fehler('monatslimit', `Dein Monatslimit von ${s.monatslimit.toFixed(2)} US-Dollar ist erreicht. Du kannst es unter «Einstellungen» ändern.`);
@@ -84,7 +90,7 @@ export function baueLaufzeit({ speicher, neuerClient, jetzt = () => new Date() }
       await speicher.ki.setze(gueltig);
       return stand();
     },
-    async entfernen() { await speicher.schluessel.loesche(); client = null; geladen = true; return schluesselStand(); },
+    async entfernen() { await speicher.schluessel.loesche(); client = null; geladen = true; anderesGeraet = false; return schluesselStand(); },
   };
 
   // Daten liegen ohnehin im OneDrive der Person, darum genügt ein fester Benutzer wie beim Server

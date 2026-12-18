@@ -9,6 +9,7 @@ import { HUELLE, STIL } from '../../oberflaeche/huelle.js';
 import { oeffneSpeicher } from '../../m365/speicher.js';
 import { baueGraph } from '../../m365/graph.js';
 import { baueLaufzeit } from '../../m365/laufzeit-m365.js';
+import { geraeteschluesselAusIndexedDb } from '../../m365/tresor.js';
 
 export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<string, never>> {
   private gestartet = false;
@@ -33,7 +34,7 @@ export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<s
     const client: MSGraphClientV3 = await this.context.msGraphClientFactory.getClient('3');
     const graph = baueGraph(client);
     const laufzeit = baueLaufzeit({
-      speicher: oeffneSpeicher(graph),
+      speicher: oeffneSpeicher(graph, { geraeteschluessel: geraeteschluesselAusIndexedDb() }),
       neuerClient: (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true }),
     });
     (window as unknown as { claude: unknown }).claude = laufzeit;

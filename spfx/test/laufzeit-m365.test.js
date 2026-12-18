@@ -138,3 +138,11 @@ test('ohne gespeichertes Limit gelten 20 US-Dollar, ein Fehler mittendrin wird t
   assert.equal(v.aufrufe, 1);
   assert.ok(v.eingabe > 0);
 });
+
+test('ist der Schlüssel auf einem anderen Gerät verschlüsselt, sagt die App das, statt «kein Schlüssel»', async () => {
+  const sp = fakeSpeicher(null);
+  sp.schluessel.anderesGeraet = async () => true;
+  const rt = baueLaufzeit({ speicher: sp, neuerClient: fakeClient([]).neuerClient });
+  assert.deepEqual(await rt.einstellungen.status(), { quelle: null, aenderbar: true, anderesGeraet: true });
+  await assert.rejects((await rt.use('sample'))('x'), (e) => e.code === 'kein_schluessel' && /diesem Gerät/.test(e.message));
+});

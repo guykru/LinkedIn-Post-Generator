@@ -40,12 +40,12 @@ Neues `.sppkg` im App-Katalog hochladen und die bestehende Version ersetzen. Die
 ## Erster Start
 
 1. In der [Anthropic Console](https://platform.claude.com) einen **eigenen Schlüssel nur für diese App** anlegen und für ihn (bzw. den Workspace) eine **tiefe Ausgabengrenze** setzen, zum Beispiel 20 US-Dollar im Monat.
-2. Unter **Einstellungen** den Schlüssel eintragen. Die App prüft ihn und speichert ihn **unverschlüsselt** im eigenen OneDrive (siehe unten). Sie zeigt ihn danach nicht mehr an.
+2. Unter **Einstellungen** den Schlüssel eintragen. Die App prüft ihn und speichert ihn **verschlüsselt** im eigenen OneDrive (siehe unten). Sie zeigt ihn danach nicht mehr an. Auf jedem weiteren Gerät gibst du ihn einmal neu ein.
 3. Unter **Modell und Kosten** Modell und Monatslimit prüfen.
 
 ## Datenschutz und Nutzung
 
-Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespeicherte liegt im OneDrive der Person. Der Schlüssel liegt dort unverschlüsselt: Die Person selbst, Administratoren mit Zugriff auf ihr OneDrive und andere SPFx-Apps im selben Mandanten mit derselben Berechtigung können ihn lesen. Installiert deshalb nur SPFx-Apps, denen ihr vertraut. Die App erfindet keine Zahlen, Kunden, Namen oder Zitate.
+Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespeicherte liegt im OneDrive der Person. Der Schlüssel liegt dort verschlüsselt (AES-256-GCM). Den Geräteschlüssel dazu erzeugt Teams auf dem jeweiligen Gerät, er lässt sich nicht auslesen und verlässt das Gerät nie. Wer nur die Datei im OneDrive hat, also Administratoren, ein synchronisiertes Gerät oder eine Kopie, kann den Schlüssel nicht lesen. Grenze: Eine andere SharePoint-App im selben Mandanten läuft im selben Browser-Bereich und könnte den Geräteschlüssel benutzen. Installiert deshalb nur SPFx-Apps, denen ihr vertraut, und setzt in der Anthropic Console eine Ausgabengrenze. Ein Schlüssel, der von früher noch lesbar im OneDrive liegt, wird beim nächsten Öffnen verschlüsselt. Die App erfindet keine Zahlen, Kunden, Namen oder Zitate.
 
 ## Geprüft
 

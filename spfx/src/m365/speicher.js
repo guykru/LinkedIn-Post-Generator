@@ -1,13 +1,15 @@
 // Speicher im App-Ordner des OneDrive der angemeldeten Person (Microsoft Graph, Recht Files.ReadWrite.AppFolder).
 // Gleiche Form wie der Speicher in Claude und auf dem Server, damit app.js alle gleich benutzen kann.
 import { ENTWUERFE, pruefungFuer } from '../oberflaeche/pfade.js';
+import { entschluessle, verschluessle } from './tresor.js';
 
 const fehler = (code, message) => Object.assign(new Error(message), { code });
 const GRUPPE = 5;
 const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugriff die Berechtigung Files.ReadWrite.AppFolder bestätigen.';
 
 // graph: { get(url), put(url, body), delete(url) }, Fehler tragen statusCode
-export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator' } = {}) {
+// geraeteschluessel: () => Promise<CryptoKey>. Ohne ihn liegt der Anthropic-Schlüssel lesbar im OneDrive (nur in Tests).
+export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', geraeteschluessel = null } = {}) {
   const url = (name, rest = 'content') => `/me/drive/special/approot:/${encodeURIComponent(ordner)}/${name.split('/').map(encodeURIComponent).join('/')}:/${rest}`;
   const dateiname = (pfad) => pfad.startsWith(ENTWUERFE + '/') ? 'entwuerfe/' + pfad.slice(ENTWUERFE.length + 1) + '.json' : pfad.replaceAll('/', '~') + '.json';
 
@@ -72,8 +74,23 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator' } = {
 
   const datei = (name) => ({ lies: () => lies(name), setze: (wert) => schreibe(name, wert) });
   const schluessel = {
-    async lies() { const o = await lies('schluessel.json'); return (o && typeof o.schluessel === 'string') ? o.schluessel : null; },
-    setze: (wert) => schreibe('schluessel.json', { schluessel: wert }),
+    async lies() {
+      const o = await lies('schluessel.json');
+      if (!o) return null;
+      if (typeof o.schluessel === 'string') {
+        // Von früher noch lesbar gespeichert: gleich verschlüsseln
+        if (geraeteschluessel) await schreibe('schluessel.json', await verschluessle(await geraeteschluessel(), o.schluessel));
+        return o.schluessel;
+      }
+      if (o.v === 1 && geraeteschluessel) return entschluessle(await geraeteschluessel(), o);
+      return null;
+    },
+    // true, wenn ein Schlüssel da ist, aber auf einem anderen Gerät verschlüsselt wurde
+    async anderesGeraet() {
+      const o = await lies('schluessel.json');
+      return !!(o && o.v === 1 && geraeteschluessel && (await entschluessle(await geraeteschluessel(), o)) === null);
+    },
+    setze: async (wert) => schreibe('schluessel.json', geraeteschluessel ? await verschluessle(await geraeteschluessel(), wert) : { schluessel: wert }),
     loesche: () => loesche('schluessel.json'),
   };
   // Modell und Monatslimit, und der Verbrauch je Monat und Modell (für die Kostenbremse)

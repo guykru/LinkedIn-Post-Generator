@@ -27,7 +27,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
-- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel, Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
+- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel (verschlüsselt, nur auf dem eigenen Gerät lesbar), Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
 - **Kosten im Griff:** In jeder Version stehen die geschätzten KI-Kosten des Monats in US-Dollar unter «Einstellungen», mit einer Grenze, ab der die App nicht mehr schreibt: Monatslimit pro Rechner (Docker) oder Person (Teams), Monatsbudget pro Firma (Web-App).
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
@@ -55,6 +55,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Teams-App: Der Anthropic-Schlüssel liegt jetzt verschlüsselt im OneDrive (AES-256-GCM). Entschlüsseln kann ihn nur Teams auf dem Gerät, auf dem er eingegeben wurde, auf einem neuen Gerät gibt man ihn einmal neu ein. Ein früher lesbar gespeicherter Schlüssel wird beim nächsten Öffnen verschlüsselt |
 | 18.12.2026 | Alle Befunde der zweiten unabhängigen Prüfung behoben. **Teams-App:** Kostenbremse wie mit Docker (Verbrauch, Modellwahl, Monatslimit mit Standard 20 US-Dollar), ehrlicher Hinweis, dass der Schlüssel unverschlüsselt im OneDrive liegt, lädt auch mehr als 200 Entwürfe und überspringt eine beschädigte Datei, nur noch in Teams statt auch auf SharePoint-Seiten. **Web-App:** Monatsbudget in US-Dollar pro Firma (Standard 50), geschätzte KI-Kosten pro Firma und Person, Tageslimit der Hilfsaufrufe einstellbar, Claude denkt bei Posts mittel und bei Hilfen wenig nach, gleichzeitige Änderungen an einem Entwurf gehen nicht mehr verloren, Entwürfe entfernter Mitglieder werden gelöscht, die Themenliste der Woche ist gegen Überschreiben geschützt. **Docker:** abgebrochene Aufrufe zählen mit der schon geschriebenen Antwort, PIN-Sperre zusätzlich für alle Geräte zusammen. **Überall:** Einstellungen in aufklappbaren Abschnitten, Schrift kommt mit der App statt von Google, Datum und Monat nach Schweizer Zeit, verbotene Wörter melden «Art» nicht mehr bei «Artikel» |
 | 18.12.2026 | In Teams füllt jetzt jede Seite die ganze Fläche |
 | 18.12.2026 | Breite Bildschirme besser genutzt: «Neuer Post» mit Tipps und letzten Entwürfen rechts, Rückfragen nebeneinander, Einstellungen in zwei Spalten, Kalender und Kommentar-Helfer breiter. Die Teams-App hat jetzt alle neuen Funktionen (Hook-Check, Karussell, Kalender, Kommentar-Helfer, Serien, Anfragen, Datensicherung), Logo nur noch einmal im Kopf |
@@ -90,7 +91,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
 | 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und zweimal unabhängig geprüft (alle Befunde beider Prüfungen vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.0.0 mit Kostenbremse), im Mandanten bereitgestellt, zuerst nur für Guy |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.1.0 mit Kostenbremse und verschlüsseltem Schlüssel), im Mandanten bereitgestellt, zuerst nur für Guy |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |

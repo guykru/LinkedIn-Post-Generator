@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { oeffneSpeicher } from '../src/m365/speicher.js';
+import { neuerGeraeteschluessel } from '../src/m365/tresor.js';
 
 // Ersatz für Microsoft Graph: Dateien im App-Ordner als Map
 function fakeGraph({ status = null, seite = 0 } = {}) {
@@ -135,4 +136,33 @@ test('ki und verbrauch liegen als eigene Dateien im App-Ordner', async () => {
   await verbrauch.setze({ '2026-12': { 'claude-haiku-5-5': { aufrufe: 1, eingabe: 10, ausgabe: 5 } } });
   assert.deepEqual(await verbrauch.lies(), { '2026-12': { 'claude-haiku-5-5': { aufrufe: 1, eingabe: 10, ausgabe: 5 } } });
   assert.ok(graph.dateien.has('linkedin-post-generator/ki.json') && graph.dateien.has('linkedin-post-generator/verbrauch.json'));
+});
+
+test('mit Geräteschlüssel liegt der Anthropic-Schlüssel nur verschlüsselt im OneDrive', async () => {
+  const graph = fakeGraph();
+  const k = await neuerGeraeteschluessel();
+  const { schluessel } = oeffneSpeicher(graph, { geraeteschluessel: async () => k });
+  await schluessel.setze('sk-ant-geheim');
+  const roh = graph.dateien.get('linkedin-post-generator/schluessel.json');
+  assert.ok(!roh.includes('geheim'));
+  assert.equal(await schluessel.lies(), 'sk-ant-geheim');
+});
+
+test('ein noch lesbar gespeicherter Schlüssel wird beim Lesen verschlüsselt', async () => {
+  const graph = fakeGraph();
+  await oeffneSpeicher(graph).schluessel.setze('sk-ant-alt');
+  const k = await neuerGeraeteschluessel();
+  const { schluessel } = oeffneSpeicher(graph, { geraeteschluessel: async () => k });
+  assert.equal(await schluessel.lies(), 'sk-ant-alt');
+  assert.ok(!graph.dateien.get('linkedin-post-generator/schluessel.json').includes('sk-ant-alt'));
+  assert.equal(await schluessel.lies(), 'sk-ant-alt');
+});
+
+test('auf einem anderen Gerät ist der Schlüssel nicht lesbar und muss neu eingegeben werden', async () => {
+  const graph = fakeGraph();
+  const a = await neuerGeraeteschluessel(), b = await neuerGeraeteschluessel();
+  await oeffneSpeicher(graph, { geraeteschluessel: async () => a }).schluessel.setze('sk-ant-1');
+  const anderes = oeffneSpeicher(graph, { geraeteschluessel: async () => b }).schluessel;
+  assert.equal(await anderes.lies(), null);
+  assert.equal(await anderes.anderesGeraet(), true);
 });
