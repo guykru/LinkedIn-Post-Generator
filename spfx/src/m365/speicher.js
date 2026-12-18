@@ -9,6 +9,7 @@ const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugri
 
 // graph: { get(url), put(url, body), delete(url) }, Fehler tragen statusCode
 // geraeteschluessel: () => Promise<CryptoKey>. Ohne ihn liegt der Anthropic-Schlüssel lesbar im OneDrive (nur in Tests).
+/** @param {any} graph @param {{ ordner?: string, geraeteschluessel?: (() => Promise<CryptoKey>) | null }} [optionen] */
 export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', geraeteschluessel = null } = {}) {
   const url = (name, rest = 'content') => `/me/drive/special/approot:/${encodeURIComponent(ordner)}/${name.split('/').map(encodeURIComponent).join('/')}:/${rest}`;
   const dateiname = (pfad) => pfad.startsWith(ENTWUERFE + '/') ? 'entwuerfe/' + pfad.slice(ENTWUERFE.length + 1) + '.json' : pfad.replaceAll('/', '~') + '.json';
