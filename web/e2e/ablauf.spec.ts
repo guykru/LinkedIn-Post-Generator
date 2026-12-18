@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type APIRequestContext } from '@playwright/test';
+import { expect, test, type BrowserContext, type APIRequestContext, type Page } from '@playwright/test';
 import { verschluesseln } from '../lib/crypto/keybox';
 import { TEST_SECRET } from '../playwright.config';
 
@@ -20,6 +20,11 @@ async function anmelden(context: BrowserContext) {
     user: { id: '11111111-1111-4111-8111-111111111111', email: 'guy@flexunite.example', aud: 'authenticated', role: 'authenticated' },
   };
   await context.addCookies([{ name: 'sb-localhost-auth-token', value: 'base64-' + b64(sitzung), domain: 'localhost', path: '/' }]);
+}
+
+/** Klappt einen Abschnitt der Einstellungen auf. */
+async function aufklappen(page: Page, titel: string) {
+  await page.locator('summary').filter({ hasText: titel }).click();
 }
 
 const mitSchluessel = () => ({ chiffre: verschluesseln(SCHLUESSEL, TEST_SECRET, FIRMA) });
@@ -114,6 +119,8 @@ test('ohne Schlüssel: Mitglied wird an den Verwalter verwiesen und sieht keine 
   await expect(page.getByRole('alert').filter({ hasText: 'Bitte deinen Verwalter, den Schlüssel zu hinterlegen.' })).toBeVisible();
   await page.goto('/einstellungen');
   await expect(page.getByText('0 von 30 Posts diesen Monat').first()).toBeVisible();
+  await expect(page.getByText('Hilfsaufrufe heute 0 von 40')).toBeVisible();
+  await expect(page.getByText(/KI-Kosten der Firma/)).toHaveCount(0);
   await expect(page.getByLabel('KI-Schlüssel von Anthropic')).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Mitglieder einladen' })).toHaveCount(0);
 });
@@ -144,10 +151,12 @@ test('Einstellungen: Verwalter hinterlegt den Schlüssel, er wird verschlüsselt
   expect(stand.chiffre).not.toContain('sk-ant');
   expect(await page.content()).not.toContain(SCHLUESSEL);
 
+  await aufklappen(page, 'Budget und Grenzen');
   await page.getByLabel('Posts pro Person und Monat').fill('12');
   await page.getByRole('button', { name: 'Limit speichern' }).click();
   await expect(page.getByText('0 von 12 Posts diesen Monat').first()).toBeVisible();
 
+  await aufklappen(page, 'Mitglieder einladen');
   await page.getByLabel('E-Mail-Adresse der Person').fill('kollege@flexunite.example');
   await page.getByRole('button', { name: 'Einladen' }).click();
   await expect(page.getByText('kollege@flexunite.example, Mitglied, noch nicht angemeldet')).toBeVisible();
@@ -170,6 +179,7 @@ test('Schreibvorgaben: Verwalter speichert Schlusszeile und Hashtags, der nächs
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.addInitScript(() => { (window as unknown as { __offen: string[] }).__offen = []; window.open = (u?: string | URL) => { (window as unknown as { __offen: string[] }).__offen.push(String(u)); return null; }; });
   await page.goto('/einstellungen');
+  await aufklappen(page, 'Schreibvorgaben der Firma');
   await page.getByLabel('Feste Schlusszeile').fill('Mehr auf flexunite.ch');
   await page.getByLabel('Feste Hashtags der Firma').fill('#flexunite');
   await page.getByRole('button', { name: 'Kurz', exact: true }).click();
@@ -198,6 +208,7 @@ test('Schreibvorgaben: Mitglied sieht sie, kann sie aber nicht ändern', async (
   await zustand(request, { ...mitSchluessel(), rolle: 'mitglied', einstellungen: { signatur: 'Gruss vom Team' } });
   await anmelden(context);
   await page.goto('/einstellungen');
+  await aufklappen(page, 'Schreibvorgaben der Firma');
   await expect(page.getByLabel('Feste Schlusszeile')).toHaveValue('Gruss vom Team');
   await expect(page.getByLabel('Feste Schlusszeile')).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Einstellungen speichern' })).toHaveCount(0);
@@ -343,4 +354,48 @@ test('Kalender: Entwurf einplanen, Outlook-Datei, als gepostet markieren, Ergebn
   await karte.getByRole('button', { name: 'Ergebnis speichern' }).click();
   await expect(page.getByRole('heading', { name: 'Die App lernt aus 1 Post' })).toBeVisible();
   await expect(karte.getByText('40 Reaktionen, 6 Kommentare')).toBeVisible();
+});
+
+test('Budget und Kosten: Verwalter setzt Budget und Tageslimit, sieht die Kosten; die KI denkt beim Post mittel, bei Hilfen wenig', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await page.goto('/');
+  await page.getByLabel('Deine Stichworte').fill('Citrix-Migration am Wochenende');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
+  const stand = await (await request.get(`${FAKE}/__zustand`)).json();
+  expect(stand.anfragen).toEqual([{ effort: 'low', max_tokens: 16000 }, { effort: 'medium', max_tokens: 32000 }]);
+  expect(stand.kosten).toHaveLength(2);
+  expect(stand.kosten.every((k: { usd: number }) => k.usd > 0)).toBe(true);
+
+  await page.goto('/einstellungen');
+  await expect(page.getByText('KI-Kosten der Firma diesen Monat: 0.00 von 50.00 USD')).toBeVisible();
+  await expect(page.getByText('Hilfsaufrufe heute 1 von 40')).toBeVisible();
+  await expect(page.getByText('Geschätzt aus Tokens und Listenpreisen, massgebend ist die Abrechnung in der Anthropic Console.').first()).toBeVisible();
+  // Der Schlüssel ist hinterlegt, sein Abschnitt bleibt zu und nennt die Endung
+  await expect(page.locator('summary').filter({ hasText: 'KI-Schlüssel der Firma' })).toContainText('endet auf ••••wxyz');
+  await expect(page.getByLabel('KI-Schlüssel von Anthropic')).toBeHidden();
+  await aufklappen(page, 'Budget und Grenzen');
+  await page.getByLabel('Monatsbudget der Firma in USD').fill('120');
+  await page.getByLabel('Hilfsaufrufe pro Person und Tag').fill('25');
+  await page.getByRole('button', { name: 'Budget und Hilfsaufrufe speichern' }).click();
+  await expect(page.getByText('Budget und Tageslimit gespeichert.')).toBeVisible();
+  await expect(page.getByText('KI-Kosten der Firma diesen Monat: 0.00 von 120.00 USD')).toBeVisible();
+  await expect(page.getByText('Hilfsaufrufe heute 1 von 25')).toBeVisible();
+  const nachher = await (await request.get(`${FAKE}/__zustand`)).json();
+  expect(nachher).toMatchObject({ budgetUsd: 120, hilfenLimit: 25 });
+  await aufklappen(page, 'Verbrauch in diesem Monat');
+  await expect(page.getByRole('cell', { name: /USD$/ })).toHaveText('0.00 USD');
+});
+
+test('Budget aufgebraucht: niemand ruft die KI mehr, die Meldung sagt, wer es ändern kann und ab wann es weitergeht', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), rolle: 'mitglied', budgetUsd: 1, kosten: [{ eingabe: 0, ausgabe: 25000, suchen: 0, usd: 1 }] });
+  await anmelden(context);
+  await page.goto('/');
+  await page.getByLabel('Deine Stichworte').fill('Backup-Test');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: /Monatsbudget eurer Firma für die KI von 1 USD ist aufgebraucht\. Ab dem 1\. \S+ \d{4} geht es weiter, oder euer Verwalter erhöht/ })).toBeVisible();
+  const stand = await (await request.get(`${FAKE}/__zustand`)).json();
+  expect(stand.kiAufrufe).toBe(0);
 });

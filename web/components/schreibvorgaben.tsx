@@ -5,6 +5,9 @@ import { einstellungenSpeichern } from '@/app/(app)/aktionen';
 import { Chips } from './auswahl';
 import { Status } from './status';
 
+// Trennlinie über die ganze Breite des aufklappbaren Abschnitts
+const TRENNER = { height: 1, background: 'var(--line)', margin: '4px -18px' };
+
 /** Vorgaben der Firma für alle Posts. Verwalter ändern sie, Mitglieder sehen sie. */
 export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; verwalter: boolean }) {
   const [e, setE] = useState<Einstellungen>(werte);
@@ -46,11 +49,8 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
   );
 
   return (
-    <div className="panel">
-      <div>
-        <h2>Schreibvorgaben der Firma</h2>
-        <p className="small">{verwalter ? 'Gelten für alle Posts aller Personen in eurer Firma.' : 'Diese Vorgaben gelten für alle Posts. Ändern kann sie euer Verwalter.'}</p>
-      </div>
+    <>
+      <p className="small">{verwalter ? 'Gelten für alle Posts aller Personen in eurer Firma.' : 'Diese Vorgaben gelten für alle Posts. Ändern kann sie euer Verwalter.'}</p>
       <div className="split">
         <Chips titel="Ton als Vorgabe" optionen={TOENE} wert={e.ton} waehle={(o) => setze('ton', o)} gesperrt={gesperrt} />
         <Chips titel="Länge als Vorgabe" optionen={LAENGEN} wert={e.laenge} waehle={(o) => setze('laenge', o)} gesperrt={gesperrt} />
@@ -67,18 +67,18 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
             onChange={(x) => setze('hashtagZahl', Math.max(0, Math.min(5, Math.round(Number(x.target.value)) || 0)))} />
         </div>
       </div>
-      <div className="trenner" />
-      {text('e-fest', 'Feste Hashtags der Firma', 'hashtagsFest', '#flexunite', 'Stehen unter jedem Post, zusätzlich zu den passenden.')}
+      <div className="trenner" style={TRENNER} />
+      {text('e-fest', 'Feste Hashtags der Firma', 'hashtagsFest', '#flexunite', 'Stehen unter jedem Post und zählen zur Anzahl Hashtags oben. Claude ergänzt nur so viele passende, wie danach noch Platz haben.')}
       {text('e-signatur', 'Feste Schlusszeile', 'signatur', 'Mehr auf flexunite.ch', 'Steht am Ende jedes Posts, vor den Hashtags.')}
       {text('e-verboten', 'Wörter, die nie vorkommen sollen', 'verboten', 'Synergie, Gamechanger', 'Mit Komma trennen. Die App warnt, wenn eines trotzdem im Text steht.', 400)}
       {text('e-lieblinge', 'Begriffe, die ihr gerne verwendet', 'lieblinge', 'digitaler Arbeitsplatz', 'Claude verwendet sie, wo sie natürlich passen.', 400)}
-      <div className="trenner" />
+      <div className="trenner" style={TRENNER} />
       <div>
         <h2>Serien</h2>
         <p className="small">Wiederkehrende Formate. Jede Folge bekommt denselben Aufbau und dieselbe Zeile auf dem Bild, die App zählt mit.</p>
       </div>
       {liste('e-serien', 'Eure Serien, eine pro Zeile', 'serien', 'Tech-Tipp der Woche\nAus dem Maschinenraum', undefined, 600)}
-      <div className="trenner" />
+      <div className="trenner" style={TRENNER} />
       <div>
         <h2>Anfragen gewinnen</h2>
         <p className="small">Für Posts mit dem Ziel «Anfragen gewinnen». Die App verwendet nur, was hier steht, und erfindet nichts dazu.</p>
@@ -88,7 +88,7 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       {e.kontaktweg === 'Kommentar-Stichwort' && text('e-stichwort', 'Stichwort für die Kommentare', 'kontaktStichwort', 'INFO', 'Ein kurzes Wort. Wer es unter den Post schreibt, bekommt das Angebot per Nachricht. Der Kommentar-Helfer erkennt es und schreibt dir die Nachricht vor.', 20)}
       {e.kontaktweg === 'Buchungslink' && text('e-adresse', 'Link zur Terminbuchung', 'kontaktAdresse', 'https://…', 'LinkedIn zeigt Posts mit Link oft weniger Leuten, das Kommentar-Stichwort bringt meist mehr.')}
       {e.kontaktweg === 'E-Mail' && text('e-adresse', 'E-Mail-Adresse', 'kontaktAdresse', 'kontakt@…')}
-      <div className="trenner" />
+      <div className="trenner" style={TRENNER} />
       <div>
         <h2>Bildvorlage</h2>
         <p className="small">Gilt für das Bild zum Post und für die Karussell-Folien.</p>
@@ -101,6 +101,6 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       <Chips titel="Schrift" optionen={BILD_SCHRIFTEN} wert={e.bildSchrift} waehle={(o) => setze('bildSchrift', o)} gesperrt={gesperrt} />
       <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
       {verwalter && <div className="row"><button type="button" className="btn primary small" disabled={!!laeuft} onClick={speichern}>Einstellungen speichern</button></div>}
-    </div>
+    </>
   );
 }

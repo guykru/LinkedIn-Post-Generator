@@ -29,8 +29,7 @@ export function Schluessel({ endung }: { endung: string | null }) {
   }
 
   return (
-    <div className="card">
-      <h2>KI-Schlüssel der Firma</h2>
+    <>
       <p className="small">Ein Schlüssel für alle. Die Kosten für die KI laufen über euer Konto bei Anthropic, nicht über diese App.</p>
       <ol className="small">
         <li>Konto bei Anthropic anlegen: <a href="https://platform.claude.com" target="_blank" rel="noopener noreferrer">Anthropic Console</a></li>
@@ -50,7 +49,7 @@ export function Schluessel({ endung }: { endung: string | null }) {
         </div>
       </form>
       <Status laeuft={laeuft} fehler={fehler} />
-    </div>
+    </>
   );
 }
 
@@ -72,9 +71,9 @@ export function Limit({ limit }: { limit: number }) {
   }
 
   return (
-    <div className="card">
-      <h2>Monatslimit</h2>
-      <p className="small">So viele Posts darf jede Person pro Monat erzeugen. Rückfragen, Überarbeitungen und die Themensuche zählen nicht.</p>
+    <div className="field">
+      <h2>Monatslimit für Posts</h2>
+      <p className="small">So viele Posts darf jede Person pro Monat erzeugen.</p>
       <form onSubmit={speichern} className="field">
         <label htmlFor="limit">Posts pro Person und Monat</label>
         <input id="limit" type="number" min={1} max={1000} step={1} required value={wert} onChange={(e) => setWert(e.target.value)} style={{ maxWidth: 160 }} />
@@ -82,6 +81,40 @@ export function Limit({ limit }: { limit: number }) {
       </form>
       <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
     </div>
+  );
+}
+
+/** Monatsbudget der Firma für die KI in USD und Tageslimit der Hilfsaufrufe pro Person. */
+export function Kostenrahmen({ budgetUsd, hilfenProTag }: { budgetUsd: number; hilfenProTag: number }) {
+  const router = useRouter();
+  const [budget, setBudget] = useState(String(budgetUsd));
+  const [hilfen, setHilfen] = useState(String(hilfenProTag));
+  const [laeuft, setLaeuft] = useState<string | null>(null);
+  const [fehler, setFehler] = useState<ApiFehler | null>(null);
+  const [hinweis, setHinweis] = useState<string | null>(null);
+
+  async function speichern(e: React.FormEvent) {
+    e.preventDefault();
+    setLaeuft('Budget und Tageslimit werden gespeichert'); setFehler(null); setHinweis(null);
+    const r = await ruf('/api/kostenrahmen', { budgetUsd: Number(budget), hilfenProTag: Number(hilfen) }, 'PUT');
+    setLaeuft(null);
+    if (!r.ok) { setFehler(r.fehler); return; }
+    setHinweis('Budget und Tageslimit gespeichert.');
+    router.refresh();
+  }
+
+  return (
+    <form onSubmit={speichern} className="field">
+      <h2>Monatsbudget und Hilfsaufrufe</h2>
+      <p className="small">Ist das Budget erreicht, ruft niemand in eurer Firma die KI mehr auf, bis der neue Monat beginnt oder du es erhöhst. Eine Ausgabengrenze in der Anthropic Console schützt zusätzlich.</p>
+      <label htmlFor="budget">Monatsbudget der Firma in USD</label>
+      <input id="budget" type="number" min={1} max={100000} step={0.01} required value={budget} onChange={(x) => setBudget(x.target.value)} style={{ maxWidth: 160 }} />
+      <label htmlFor="hilfen">Hilfsaufrufe pro Person und Tag</label>
+      <input id="hilfen" type="number" min={1} max={1000} step={1} required value={hilfen} onChange={(x) => setHilfen(x.target.value)} style={{ maxWidth: 160 }} />
+      <p className="dim">Hilfsaufrufe sind Rückfragen, Themensuche, Hook-Check, Karussell, Kommentar-Antworten und Überarbeiten. Sie zählen nicht als Post, aber gegen dieses Tageslimit und das Budget.</p>
+      <div className="row"><button className="btn small" disabled={!!laeuft}>Budget und Hilfsaufrufe speichern</button></div>
+      <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
+    </form>
   );
 }
 
@@ -107,8 +140,7 @@ export function Verlassen() {
   const [stand, aktion, laeuft] = useActionState<Meldung, FormData>(firmaVerlassen, { fehler: null });
   const [sicher, setSicher] = useState(false);
   return (
-    <div className="card">
-      <h2>Firma verlassen</h2>
+    <>
       <p className="small">Du gehörst danach zu keiner Firma mehr und kannst eine eigene anlegen oder eine andere Einladung annehmen. Deine Entwürfe in dieser Firma werden gelöscht.</p>
       {stand.fehler && <p className="fehler" role="alert">{stand.fehler}</p>}
       {sicher ? (
@@ -119,6 +151,6 @@ export function Verlassen() {
       ) : (
         <div className="row"><button type="button" className="btn small" onClick={() => setSicher(true)}>Firma verlassen</button></div>
       )}
-    </div>
+    </>
   );
 }

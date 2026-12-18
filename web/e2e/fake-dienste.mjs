@@ -24,7 +24,8 @@ function zuruecksetzen(neu = {}) {
     },
     chiffre: neu.chiffre ?? null,
     buchungen: new Map(),
-    kosten: [],
+    kosten: neu.kosten ?? [],
+    anfragen: [],
     budgetUsd: neu.budgetUsd ?? 50,
     hilfen: neu.hilfen ?? 0,
     hilfenLimit: neu.hilfenLimit ?? 40,
@@ -152,6 +153,7 @@ async function anthropic(req, res, url) {
   if (url.pathname.startsWith('/v1/models/')) return json(res, 200, { id: 'claude-fable-5-2', type: 'model', display_name: 'Fable', created_at: '2026-01-01T00:00:00Z' });
   const body = await lesen(req);
   z.kiAufrufe += 1;
+  z.anfragen.push({ effort: body.output_config?.effort ?? null, max_tokens: body.max_tokens });
   if (z.ki === '429') return json(res, 429, { type: 'error', error: { type: 'rate_limit_error', message: 'langsam' } });
   const prompt = String(body.messages?.[0]?.content ?? '');
   let text;
@@ -171,7 +173,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const p = url.pathname;
   if (p === '/__zustand' && req.method === 'POST') { zuruecksetzen(await lesen(req)); return json(res, 200, { ok: true }); }
-  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit });
+  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, anfragen: z.anfragen, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit });
   if (p.startsWith('/v1/')) return anthropic(req, res, url);
   if (p === '/auth/v1/user') return req.headers.authorization ? json(res, 200, USER) : json(res, 401, { message: 'kein Token' });
   if (p.startsWith('/auth/v1/')) return json(res, 200, {});
