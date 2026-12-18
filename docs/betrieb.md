@@ -67,3 +67,12 @@ BILDER=1 npx playwright test bilder   # Bilder fürs README neu aufnehmen
 ## Was noch nicht gegen die echten Dienste geprüft ist
 
 Die Tests laufen gegen ein lokales Postgres und gegen nachgebaute Dienste für Supabase und Anthropic. Vor dem ersten echten Einsatz einmal von Hand prüfen: Anmeldung per E-Mail-Link, Ablehnung einer Adresse ohne Einladung (Hook aus Schritt 8), Schlüssel hinterlegen, einen Post erzeugen, Themensuche.
+
+## main auf GitHub schützen
+
+Das Surface installiert jeden Stand von `main`, dessen Prüflauf grün ist. Damit niemand `main` überschreiben oder löschen kann, einmal auf GitHub unter **Settings → Branches → Add branch protection rule** (oder **Rules → Rulesets**) für `main` einschalten:
+
+- **Require status checks to pass:** die Prüfungen `prototyp-und-server` und `web` aus dem Ablauf «Prüfen».
+- **Allow force pushes** und **Allow deletions** ausgeschaltet lassen.
+
+Die Einstellung lässt sich nur im Browser von einem Konto mit Admin-Rechten setzen.

@@ -27,10 +27,11 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
-- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel, Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten ([Anleitung](docs/teams.md)).
+- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel, Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
+- **Kosten im Griff:** In jeder Version stehen die geschätzten KI-Kosten des Monats in US-Dollar unter «Einstellungen», mit einer Grenze, ab der die App nicht mehr schreibt: Monatslimit pro Rechner (Docker) oder Person (Teams), Monatsbudget pro Firma (Web-App).
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
-- **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
+- **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatsbudget in US-Dollar für die Firma, Monatslimit pro Person und einstellbares Tageslimit für Hilfsaufrufe, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
@@ -54,6 +55,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Alle Befunde der zweiten unabhängigen Prüfung behoben. **Teams-App:** Kostenbremse wie mit Docker (Verbrauch, Modellwahl, Monatslimit mit Standard 20 US-Dollar), ehrlicher Hinweis, dass der Schlüssel unverschlüsselt im OneDrive liegt, lädt auch mehr als 200 Entwürfe und überspringt eine beschädigte Datei, nur noch in Teams statt auch auf SharePoint-Seiten. **Web-App:** Monatsbudget in US-Dollar pro Firma (Standard 50), geschätzte KI-Kosten pro Firma und Person, Tageslimit der Hilfsaufrufe einstellbar, Claude denkt bei Posts mittel und bei Hilfen wenig nach, gleichzeitige Änderungen an einem Entwurf gehen nicht mehr verloren, Entwürfe entfernter Mitglieder werden gelöscht, die Themenliste der Woche ist gegen Überschreiben geschützt. **Docker:** abgebrochene Aufrufe zählen mit der schon geschriebenen Antwort, PIN-Sperre zusätzlich für alle Geräte zusammen. **Überall:** Einstellungen in aufklappbaren Abschnitten, Schrift kommt mit der App statt von Google, Datum und Monat nach Schweizer Zeit, verbotene Wörter melden «Art» nicht mehr bei «Artikel» |
 | 18.12.2026 | In Teams füllt jetzt jede Seite die ganze Fläche |
 | 18.12.2026 | Breite Bildschirme besser genutzt: «Neuer Post» mit Tipps und letzten Entwürfen rechts, Rückfragen nebeneinander, Einstellungen in zwei Spalten, Kalender und Kommentar-Helfer breiter. Die Teams-App hat jetzt alle neuen Funktionen (Hook-Check, Karussell, Kalender, Kommentar-Helfer, Serien, Anfragen, Datensicherung), Logo nur noch einmal im Kopf |
 | 18.12.2026 | SharePoint-App für Microsoft Teams: in der linken Leiste anheftbar, eigener Anthropic-Schlüssel pro Person, Daten im eigenen OneDrive, kein Server nötig. Anleitung in [docs/teams.md](docs/teams.md) |
@@ -87,8 +89,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und unabhängig geprüft (alle Befunde vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`), im Mandanten bereitgestellt, zuerst nur für Guy |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und zweimal unabhängig geprüft (alle Befunde beider Prüfungen vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.0.0 mit Kostenbremse), im Mandanten bereitgestellt, zuerst nur für Guy |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
@@ -105,7 +107,7 @@ docker compose up -d --build --wait
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
-- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar (ohne eigene Angabe 20 US-Dollar, 0 heisst kein Limit). Auch abgebrochene Aufrufe werden gezählt. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
+- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar (ohne eigene Angabe 20 US-Dollar, 0 heisst kein Limit). Auch abgebrochene Aufrufe werden gezählt, mit dem Teil der Antwort, der schon geschrieben war. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
 
   <img src="docs/images/kosten.png" alt="Modell und Kosten: Verbrauch im Monat, Modellwahl und Monatslimit" width="560">
 - **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
@@ -148,12 +150,13 @@ Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 
 ![Web-App: Meine Entwürfe mit Lernkurve und Ergebnissen](docs/images/web-entwuerfe.png)
 
-![Web-App: Einstellungen für Verwalter mit KI-Schlüssel, Monatslimit, Verbrauch und Einladungen](docs/images/web-einstellungen.png)
+![Web-App: Einstellungen für Verwalter in aufklappbaren Abschnitten, mit Kosten des Monats, Budget, Schlüssel, Verbrauch und Einladungen](docs/images/web-einstellungen.png)
 
 <img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
 
 - **Ein KI-Schlüssel pro Firma:** Der Verwalter hinterlegt ihn einmal. Er wird mit AES-256-GCM verschlüsselt gespeichert, verlässt den Server nie und wird nie wieder angezeigt.
-- **Monatslimit pro Person:** Vorgabe 30 Posts. Dazu ein Tageslimit von 40 Hilfsaufrufen pro Person für Rückfragen, Themensuche, Hook-Check, Karussell, Kommentar-Helfer und Überarbeiten (bis zu fünf je Entwurf, eine gescheiterte zählt nicht). Die Themen der Woche werden je Suchgebiet einmal gesucht und dann für die ganze Firma gespeichert.
+- **Monatsbudget pro Firma:** Der Verwalter legt fest, wie viele US-Dollar die KI im Monat kosten darf (Vorgabe 50). Jeder Aufruf wird mit Tokens und Websuchen geschätzt und gebucht, auch ein fehlgeschlagener. Ist das Budget erreicht, schreibt niemand mehr, bis der Verwalter es erhöht oder der Monat wechselt. Die Seite zeigt die Kosten pro Firma und Person.
+- **Monatslimit pro Person:** Vorgabe 30 Posts. Dazu ein Tageslimit von Hilfsaufrufen pro Person (Vorgabe 40, vom Verwalter einstellbar) für Rückfragen, Themensuche, Hook-Check, Karussell, Kommentar-Helfer und Überarbeiten (bis zu fünf je Entwurf, eine gescheiterte zählt nicht). Die Themen der Woche werden je Suchgebiet einmal gesucht und dann für die ganze Firma gespeichert.
 - **Nur mit Einladung:** Neue Konten entstehen nur mit einer offenen Einladung oder für freigegebene Domains (Einrichtung in [docs/betrieb.md](docs/betrieb.md)). Wer aus einer Firma entfernt wird, sieht deren Entwürfe nicht mehr.
 - **Strenge Sicherheitsregeln im Browser:** Eine Content-Security-Policy mit Nonce lässt nur die Skripte der App laufen.
 - **Planen und lernen:** Termine, «gepostet» und die Ergebnisse speichert jede Person für ihre eigenen Entwürfe. Serie, Angebot und Herkunft eines Entwurfs kann niemand nachträglich ändern.
