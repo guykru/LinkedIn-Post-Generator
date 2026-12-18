@@ -26,6 +26,7 @@
 - Texte der KI und aus dem Netz werden nie als HTML eingesetzt. Links nur mit `https:`.
 - Eingaben werden auf 4000 Zeichen gekürzt (`clip`).
 - Jede Tabelle mit Nutzerdaten hat Row Level Security. Keine Abfrage mit dem Service-Schlüssel aus Routen, die Nutzer aufrufen.
+- Aktualisierung über Git: Ein Push auf `main` liefert die App automatisch neu aus, aber nur mit bestandenen Tests. Kein Schritt von Hand auf dem Server.
 - README-Regel aus `CLAUDE.md`: bei sichtbaren Änderungen Neuigkeiten, Funktionsliste und Bilder nachführen.
 - Vor dem ersten Befehl jeder Aufgabe die aktuelle Dokumentation der genutzten Bibliothek lesen (Next.js, Supabase SSR, Anthropic SDK inklusive Websuche). Versionen nicht aus dem Gedächtnis festlegen.
 
@@ -157,9 +158,11 @@ web/
 
 ### Task 6: Installierbar und ausgeliefert
 
-**Files:** Create `web/app/manifest.ts`, `web/public/icons/*`, `docs/betrieb.md`; Modify `README.md`
+**Files:** Create `web/app/manifest.ts`, `web/public/icons/*`, `docs/betrieb.md`, `.github/workflows/pruefen.yml`, `.github/workflows/ausliefern.yml`; Modify `README.md`
 
 - [ ] Step 1: Web-App-Manifest mit Name «LinkedIn Post Generator», Farben `#050705`, Symbolen 192 und 512 aus `branding/app-logo/`.
 - [ ] Step 2: `docs/betrieb.md`: Umgebungsvariablen (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `KEY_ENCRYPTION_SECRET`), EU-Region wählen, DNS-Eintrag für die Unteradresse, Migration einspielen. Schritte, die Guy selbst macht, sind als solche markiert.
-- [ ] Step 3: README nachführen: Neuigkeiten, Fahrplan, neue Bilder. Commit.
-- [ ] Step 4: Alle Tests laufen lassen: `npm test`, RLS-Tests, Playwright. Erwartet: alles bestanden.
+- [ ] Step 3: Aktualisierung über Git, von Guy gewünscht. `.github/workflows/pruefen.yml`: bei jedem Push und jedem Pull Request `npm ci`, `npm test`, RLS-Tests und Playwright in `web/`. `.github/workflows/ausliefern.yml`: bei Push auf `main`, nur wenn `pruefen` bestanden ist, Datenbank-Migrationen einspielen und die App beim Hosting-Anbieter neu ausliefern. Zugangsdaten liegen als GitHub-Secrets vor, nie im Repository. `docs/betrieb.md` beschreibt, welche Secrets Guy einmalig anlegt und wie man auf den vorherigen Stand zurückgeht.
+- [ ] Step 4: Die App zeigt unter «Einstellungen» ihren Stand an: Kurzform des Git-Commits und Datum der Auslieferung, beim Bauen aus der Umgebung gelesen. Test: Die Seite zeigt den Wert aus `NEXT_PUBLIC_APP_STAND`.
+- [ ] Step 5: README nachführen: Neuigkeiten, Fahrplan, neue Bilder. Commit.
+- [ ] Step 6: Alle Tests laufen lassen: `npm test`, RLS-Tests, Playwright. Erwartet: alles bestanden.
