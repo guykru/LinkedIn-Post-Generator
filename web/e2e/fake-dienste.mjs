@@ -18,7 +18,7 @@ function zuruecksetzen(neu = {}) {
       personen: [{ user_id: USER.id, stil: '' }],
       firmenschluessel_info: [{ firma_id: FIRMA, endung: neu.chiffre ? 'wxyz' : null, limit_pro_person: neu.limit ?? 30 }],
       verbrauch: [{ user_id: USER.id, firma_id: FIRMA, monat: '2026-12-01', posts: neu.posts ?? 0 }],
-      entwuerfe: [],
+      entwuerfe: (neu.entwuerfe ?? []).map((e) => ({ user_id: USER.id, firma_id: FIRMA, ton: 'Fachlich', pruefen: [], quelle: null, ueberarbeitungen: 0, geplant: null, gepostet: false, ergebnis: null, serie: null, angebot: null, aus_notiz: false, ...e })),
       themen: [],
       einladungen: [],
     },
@@ -78,7 +78,9 @@ const RPC = {
     z.buchungen.set(a.p_buchung, true);
     const t = z.tabellen.entwuerfe;
     const id = `33333333-3333-4333-8333-${String(t.length + 1).padStart(12, '0')}`;
-    t.push({ id, user_id: USER.id, firma_id: FIRMA, titel: a.p_titel, ton: a.p_ton, varianten: a.p_varianten, pruefen: a.p_pruefen, quelle: a.p_quelle, ueberarbeitungen: 0, erstellt: '2026-12-18T10:00:00Z' });
+    const x = a.p_extra ?? {};
+    t.push({ id, user_id: USER.id, firma_id: FIRMA, titel: a.p_titel, ton: a.p_ton, varianten: a.p_varianten, pruefen: a.p_pruefen, quelle: a.p_quelle, ueberarbeitungen: 0, erstellt: '2026-12-18T10:00:00Z',
+      geplant: null, gepostet: false, ergebnis: null, serie: x.serie ?? null, angebot: x.angebot ?? null, aus_notiz: !!x.aus_notiz });
     return id;
   },
   ueberarbeitung_zaehlen: (a) => {
@@ -119,6 +121,9 @@ async function anthropic(req, res, url) {
   let text;
   if (z.ki === 'unlesbar') text = 'Das kann ich leider nicht als JSON liefern.';
   else if (prompt.includes('"fragen"')) text = JSON.stringify({ fragen: ['Was war die größte Hürde?', 'Wie viele Leute waren beteiligt?', 'Was würdest du anders machen?'] });
+  else if (prompt.includes('"vorschlaege"')) text = JSON.stringify({ note: 6, urteil: 'Konkret, aber das Problem fehlt.', vorschlaege: [{ text: 'Montag, 7 Uhr: kein Telefon klingelte nach der Citrix-Migration.', note: 8 }, { text: 'Ein Satz ohne Gewinn.', note: 5 }] });
+  else if (prompt.includes('"folien"')) text = JSON.stringify({ folien: [{ titel: 'Die beste Migration bemerkt niemand', text: 'Ein Wochenende, keine Störung.' }, { titel: 'Generalprobe', text: 'Zwei Wochen vorher.' }, { titel: 'Und bei euch?', text: 'Was ist euer wichtigster Schritt?' }] });
+  else if (prompt.includes('"antworten"')) text = JSON.stringify({ antworten: [{ art: 'Kurz und herzlich', text: 'Danke dir! Genau so war es.' }, { art: 'Mit Rückfrage', text: 'Wie testet ihr den Rückweg?' }], nachricht: prompt.includes('CHECKLISTE') ? 'Hallo, hier ist die Checkliste. Melde dich bei Fragen.' : '' });
   else if (prompt.includes('"themen"')) text = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Neue Lücke in VPN-Gateways', warum: 'Viele KMU nutzen sie.', quelle_titel: 'Hersteller', quelle_url: 'https://example.com/advisory' }] });
   else text = JSON.stringify(VARIANTEN);
   json(res, 200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });

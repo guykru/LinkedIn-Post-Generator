@@ -56,6 +56,7 @@ export const parseQuestions = L.parseQuestions as (value: unknown) => string[];
 export const serienListe = L.serienListe as (text: unknown) => string[];
 export const angebotListe = L.angebotListe as (text: unknown) => string[];
 export const naechsteFolge = L.naechsteFolge as (entwuerfe: { serie?: { name: string; nr: number } | null }[], name: string) => number;
+export const kontaktwegOk = (e: Einstellungen): boolean => e.kontaktweg === 'Kommentar-Stichwort' || e.kontaktweg === 'Direktnachricht' || !!e.kontaktAdresse;
 export const kontaktStichwort = L.kontaktStichwort as (einstellungen: E) => string;
 
 export interface PostEingabe {

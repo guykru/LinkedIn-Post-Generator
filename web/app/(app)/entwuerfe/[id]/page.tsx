@@ -7,7 +7,7 @@ export default async function Entwurf({ params }: PageProps<'/entwuerfe/[id]'>) 
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
   const db = await supabaseAufServer();
-  const { data } = await db.from('entwuerfe').select('id, varianten, pruefen, quelle').eq('id', id).maybeSingle();
+  const { data } = await db.from('entwuerfe').select('id, varianten, pruefen, quelle, serie, angebot, aus_notiz').eq('id', id).maybeSingle();
   if (!data) notFound();
-  return <Ergebnis entwurf={data as EntwurfAnsicht} vorgaben={await ladeVorgaben()} />;
+  return <Ergebnis entwurf={{ ...(data as EntwurfAnsicht), ausNotiz: !!data.aus_notiz }} vorgaben={await ladeVorgaben()} />;
 }

@@ -1,4 +1,4 @@
-import type { Einstellungen, Profil, Thema, Variante } from '@/lib/post-logic';
+import type { Einstellungen, Ergebnis, Profil, Thema, Variante } from '@/lib/post-logic';
 
 export type Rolle = 'verwalter' | 'mitglied';
 export type Fehlercode =
@@ -11,8 +11,12 @@ export interface Antwort { status: number; body?: unknown; strom?: AsyncIterable
 export interface NeuerEntwurf {
   titel: string; ton: string; varianten: Variante[]; pruefen: string[];
   quelle: { titel: string; url: string | null } | null;
+  serie?: { name: string; nr: number } | null; angebot?: string | null; ausNotiz?: boolean;
 }
-export interface GespeicherterEntwurf extends NeuerEntwurf { id: string; ueberarbeitungen: number }
+export interface GespeicherterEntwurf extends NeuerEntwurf { id: string; ueberarbeitungen: number; ergebnis?: Ergebnis | null }
+
+/** Was die App aus den eigenen Entwürfen lernt: Folgen der Serien und gepostete Ergebnisse. */
+export interface Lernstoff { serie: { name: string; nr: number } | null; ergebnis: Ergebnis | null; varianten: Variante[] }
 
 /** Alles, was die Abläufe aus der Datenbank brauchen, immer mit den Rechten der angemeldeten Person. */
 export interface Daten {
@@ -27,6 +31,8 @@ export interface Daten {
   /** Speichert den Entwurf und löst dabei die Buchung ein. */
   entwurfSpeichern(e: NeuerEntwurf, buchung: string): Promise<string>;
   entwurfLaden(id: string): Promise<GespeicherterEntwurf | null>;
+  /** Die eigenen Entwürfe, neueste zuerst, höchstens 200. */
+  lernstoff(): Promise<Lernstoff[]>;
   /** Zählt eine Überarbeitung. false, wenn der Entwurf fehlt oder schon fünf Mal überarbeitet wurde. */
   ueberarbeitungZaehlen(id: string): Promise<boolean>;
   entwurfAktualisieren(id: string, varianten: Variante[]): Promise<void>;

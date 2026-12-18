@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-const PUNKTE: [string, string][] = [['/', 'Neuer Post'], ['/themen', 'Themen der Woche'], ['/entwuerfe', 'Meine Entwürfe'], ['/profil', 'Firmenprofil'], ['/einstellungen', 'Einstellungen']];
+const PUNKTE: [string, string][] = [['/', 'Neuer Post'], ['/themen', 'Themen der Woche'], ['/entwuerfe', 'Meine Entwürfe'], ['/kalender', 'Kalender'], ['/kommentare', 'Kommentare'], ['/profil', 'Firmenprofil'], ['/einstellungen', 'Einstellungen']];
 
 export function Menu() {
   const pfad = usePathname();

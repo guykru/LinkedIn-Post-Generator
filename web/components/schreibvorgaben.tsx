@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { EMOJIS, LAENGEN, SPRACHEN, ANREDEN, TOENE, type Einstellungen } from '@/lib/post-logic';
+import { BILD_SCHRIFTEN, EMOJIS, KONTAKTWEGE, LAENGEN, LOGO_POSITIONEN, SPRACHEN, ANREDEN, TOENE, type Einstellungen } from '@/lib/post-logic';
 import { einstellungenSpeichern } from '@/app/(app)/aktionen';
 import { Chips } from './auswahl';
 import { Status } from './status';
@@ -25,6 +25,20 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       <label htmlFor={id}>{label}</label>
       <input id={id} type="text" value={String(e[k] ?? '')} placeholder={platz} maxLength={max} disabled={gesperrt} onChange={(x) => setze(k, x.target.value as never)} />
       {hilfe && <p className="dim">{hilfe}</p>}
+    </div>
+  );
+
+  const liste = (id: string, label: string, k: keyof Einstellungen, platz: string, hilfe?: string, max = 600) => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <textarea id={id} rows={3} value={String(e[k] ?? '')} placeholder={platz} maxLength={max} disabled={gesperrt} onChange={(x) => setze(k, x.target.value as never)} />
+      {hilfe && <p className="dim">{hilfe}</p>}
+    </div>
+  );
+  const farbe = (id: string, label: string, k: 'bildAkzent' | 'bildGrund') => (
+    <div className="field">
+      <label htmlFor={id}>{label}</label>
+      <div className="row"><input type="color" id={id} value={e[k]} disabled={gesperrt} onChange={(x) => setze(k, x.target.value)} /><span className="dim">{e[k].toUpperCase()}</span></div>
     </div>
   );
 
@@ -55,6 +69,33 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       {text('e-signatur', 'Feste Schlusszeile', 'signatur', 'Mehr auf flexunite.ch', 'Steht am Ende jedes Posts, vor den Hashtags.')}
       {text('e-verboten', 'Wörter, die nie vorkommen sollen', 'verboten', 'Synergie, Gamechanger', 'Mit Komma trennen. Die App warnt, wenn eines trotzdem im Text steht.', 600)}
       {text('e-lieblinge', 'Begriffe, die ihr gerne verwendet', 'lieblinge', 'digitaler Arbeitsplatz', 'Claude verwendet sie, wo sie natürlich passen.', 600)}
+      <div className="trenner" />
+      <div>
+        <h2>Serien</h2>
+        <p className="small">Wiederkehrende Formate. Jede Folge bekommt denselben Aufbau und dieselbe Zeile auf dem Bild, die App zählt mit.</p>
+      </div>
+      {liste('e-serien', 'Eure Serien, eine pro Zeile', 'serien', 'Tech-Tipp der Woche\nAus dem Maschinenraum', undefined, 600)}
+      <div className="trenner" />
+      <div>
+        <h2>Anfragen gewinnen</h2>
+        <p className="small">Für Posts mit dem Ziel «Anfragen gewinnen». Die App verwendet nur, was hier steht, und erfindet nichts dazu.</p>
+      </div>
+      {liste('e-angebote', 'Eure Angebote, eines pro Zeile', 'angebote', 'Checkliste für die Citrix-Migration\n20 Minuten Kurz-Check eurer Umgebung, kostenlos', 'Klein und greifbar wirkt am besten: etwas, das man in einer Nachricht schicken oder in 20 Minuten erledigen kann.', 800)}
+      <Chips titel="So melden sich Interessierte" optionen={KONTAKTWEGE} wert={e.kontaktweg} waehle={(o) => setze('kontaktweg', o)} gesperrt={gesperrt} />
+      {e.kontaktweg === 'Kommentar-Stichwort' && text('e-stichwort', 'Stichwort für die Kommentare', 'kontaktStichwort', 'INFO', 'Ein kurzes Wort. Wer es unter den Post schreibt, bekommt das Angebot per Nachricht. Der Kommentar-Helfer erkennt es und schreibt dir die Nachricht vor.', 20)}
+      {e.kontaktweg === 'Buchungslink' && text('e-adresse', 'Link zur Terminbuchung', 'kontaktAdresse', 'https://…', 'LinkedIn zeigt Posts mit Link oft weniger Leuten, das Kommentar-Stichwort bringt meist mehr.')}
+      {e.kontaktweg === 'E-Mail' && text('e-adresse', 'E-Mail-Adresse', 'kontaktAdresse', 'kontakt@…')}
+      <div className="trenner" />
+      <div>
+        <h2>Bildvorlage</h2>
+        <p className="small">Gilt für das Bild zum Post und für die Karussell-Folien.</p>
+      </div>
+      <div className="split">
+        {farbe('e-akzent', 'Akzentfarbe', 'bildAkzent')}
+        {farbe('e-grund', 'Hintergrund', 'bildGrund')}
+      </div>
+      <Chips titel="Platz des Logos" optionen={LOGO_POSITIONEN} wert={e.bildLogo} waehle={(o) => setze('bildLogo', o)} gesperrt={gesperrt} />
+      <Chips titel="Schrift" optionen={BILD_SCHRIFTEN} wert={e.bildSchrift} waehle={(o) => setze('bildSchrift', o)} gesperrt={gesperrt} />
       <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
       {verwalter && <div className="row"><button type="button" className="btn primary small" disabled={!!laeuft} onClick={speichern}>Einstellungen speichern</button></div>}
     </div>

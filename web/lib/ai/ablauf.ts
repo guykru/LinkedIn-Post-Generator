@@ -1,12 +1,13 @@
 // Die Abläufe hinter den KI-Routen. Ohne Next und ohne Netz, damit sie mit gefälschter KI testbar sind.
 import {
-  BRANCHEN, LAENGEN, TOENE, abschluss, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
+  BRANCHEN, LAENGEN, TOENE, abschluss, angebotListe, besteBeispiele, bildzeileOderErsterSatz, buildCarouselPrompt, buildHookPrompt, buildReplyPrompt,
+  naechsteFolge, parseHook, parseReplies, parseSlides, serienListe, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
   extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
   type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import { naechsterMonatsbeginn } from './verbrauch-datum';
-import type { Antwort, Fehlercode, Ki, Rolle, Umfeld } from './typen';
+import type { Antwort, Fehlercode, GespeicherterEntwurf, Ki, Rolle, Umfeld } from './typen';
 
 export const MAX_UEBERARBEITUNGEN = 5;
 
@@ -101,14 +102,27 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const roh = objekt(eingabe);
   const g = grundangaben(roh);
   const stichworte = text(roh.stichworte);
+  const notiz = text(roh.notiz);
   const t = roh.thema ? objekt(roh.thema) : null;
   const thema: Partial<Thema> | null = t && text(t.titel)
     ? { rubrik: text(t.rubrik), titel: text(t.titel), warum: text(t.warum), quelle_titel: text(t.quelle_titel), quelle_url: safeUrl(t.quelle_url) }
     : null;
-  if (!g || (!stichworte && !thema)) return fehler('eingabe', 'Gib ein paar Stichworte ein oder wähle ein Thema.');
+  if (!g || (!stichworte && !thema && !notiz)) return fehler('eingabe', 'Gib ein paar Stichworte ein, füg eine Notiz ein oder wähle ein Thema.');
   const antworten: FrageAntwort[] = (Array.isArray(roh.antworten) ? roh.antworten : []).slice(0, 3)
     .map((a) => objekt(a)).map((a) => ({ frage: text(a.frage), antwort: text(a.antwort) })).filter((a) => a.frage);
   const { profil, stil, einstellungen } = await u.daten.profil(b.firmaId);
+
+  // Angebot und Serie nur aus dem, was die Firma hinterlegt hat. Erfundenes wird abgelehnt.
+  const anfragen = text(roh.ziel) === 'Anfragen gewinnen';
+  const angebot = anfragen ? text(roh.angebot) : '';
+  if (anfragen && !angebotListe(einstellungen.angebote).includes(angebot)) {
+    return fehler('eingabe', 'Wähle eines der Angebote, die in den Einstellungen hinterlegt sind.');
+  }
+  const serienName = text(roh.serie);
+  if (serienName && !serienListe(einstellungen.serien).includes(serienName)) return fehler('eingabe', 'Diese Serie gibt es in den Einstellungen nicht.');
+  const lernstoff = await u.daten.lernstoff();
+  const serie = serienName ? { name: serienName, nr: naechsteFolge(lernstoff, serienName) } : null;
+  const beispiele = besteBeispiele(lernstoff, 2);
 
   const buchung = await u.daten.buchen(b.firmaId);
   if (!buchung.erlaubt || !buchung.buchung) {
@@ -117,7 +131,8 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   let antwort: string;
   try {
     antwort = await b.ki.text({
-      prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen }),
+      prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen,
+        notiz: stichworte ? '' : notiz, serie, beispiele, ziel: anfragen ? 'Anfragen gewinnen' : 'Sichtbarkeit', angebot }),
       maxTokens: 6000,
     });
   } catch (e) {
@@ -130,11 +145,12 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
     const varianten = gelesen.varianten.map((v) => ({ ...v, text: abschluss(v.text, einstellungen) }));
     const pruefen = gelesen.pruefen;
     const entwurf = {
-      titel: ohneEszett((thema?.titel || stichworte).slice(0, 120)), ton: g.ton, varianten, pruefen,
+      titel: ohneEszett((thema?.titel || stichworte || 'Aus Notiz: ' + notiz).slice(0, 120)), ton: g.ton, varianten, pruefen,
       quelle: thema ? { titel: ohneEszett(thema.quelle_titel ?? ''), url: thema.quelle_url ?? null } : null,
+      serie, angebot: angebot || null, ausNotiz: !stichworte && !thema && !!notiz,
     };
     const id = await u.daten.entwurfSpeichern(entwurf, buchung.buchung);
-    return { status: 200, body: { id, varianten, pruefen } };
+    return { status: 200, body: { id, varianten, pruefen, serie: entwurf.serie, angebot: entwurf.angebot, ausNotiz: entwurf.ausNotiz } };
   } catch {
     await u.daten.zuruecknehmen(buchung.buchung);
     return UNLESBAR();
@@ -260,4 +276,82 @@ export async function limitSetzen(u: Umfeld, eingabe: unknown): Promise<Antwort>
   if (typeof n !== 'number' || !Number.isInteger(n) || n < 1 || n > 1000) return fehler('eingabe', 'Das Limit ist eine ganze Zahl von 1 bis 1000.');
   await u.daten.limitSetzen(n);
   return { status: 200, body: { limitProPerson: n } };
+}
+
+type Gewaehlt = { ok: true; b: Extract<Bereit, { ok: true }>; entwurf: GespeicherterEntwurf; nr: number } | { ok: false; antwort: Antwort };
+
+/** Lädt einen eigenen Entwurf und eine Variante daraus. Fremde Entwürfe sieht die Datenbank nicht. */
+async function varianteWaehlen(u: Umfeld, eingabe: unknown): Promise<Gewaehlt> {
+  const b = await vorbereiten(u);
+  if (!b.ok) return { ok: false, antwort: b.antwort };
+  const roh = objekt(eingabe);
+  const nr = roh.variante;
+  if (typeof roh.entwurfId !== 'string' || (nr !== 0 && nr !== 1 && nr !== 2)) return { ok: false, antwort: fehler('eingabe', 'Wähle eine Variante.') };
+  const entwurf = await u.daten.entwurfLaden(roh.entwurfId);
+  if (!entwurf || !entwurf.varianten[nr]) return { ok: false, antwort: fehler('nicht_gefunden', 'Diesen Entwurf gibt es nicht mehr.') };
+  return { ok: true, b, entwurf, nr };
+}
+
+/** Bewertet den ersten Satz. Zählt nicht als Post. Die Bewertung bleibt an der Variante gespeichert. */
+export async function hook(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const w = await varianteWaehlen(u, eingabe);
+  if (!w.ok) return w.antwort;
+  const { b, entwurf, nr } = w;
+  const v = entwurf.varianten[nr];
+  const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  let antwort: string;
+  try {
+    antwort = await b.ki.text({ prompt: buildHookPrompt({ text: v.text, profil, einstellungen, vorher: v.hook?.vorher ?? null }), maxTokens: 3000 });
+  } catch (e) {
+    return kiFehler(e, b.rolle);
+  }
+  try {
+    const bewertung = ohneEszett(parseHook(extractJson(antwort)));
+    await u.daten.entwurfAktualisieren(entwurf.id, entwurf.varianten.map((x, i) => (i === nr ? { ...x, hook: bewertung } : x)));
+    return { status: 200, body: bewertung };
+  } catch {
+    return UNLESBAR();
+  }
+}
+
+/** Macht aus einer Variante Folien für ein Karussell. Zählt nicht als Post. */
+export async function karussell(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const w = await varianteWaehlen(u, eingabe);
+  if (!w.ok) return w.antwort;
+  const { b, entwurf, nr } = w;
+  const { einstellungen } = await u.daten.profil(b.firmaId);
+  let antwort: string;
+  try {
+    antwort = await b.ki.text({ prompt: buildCarouselPrompt({ text: entwurf.varianten[nr].text, einstellungen }), maxTokens: 4000 });
+  } catch (e) {
+    return kiFehler(e, b.rolle);
+  }
+  try {
+    const folien = ohneEszett(parseSlides(extractJson(antwort)));
+    await u.daten.entwurfAktualisieren(entwurf.id, entwurf.varianten.map((x, i) => (i === nr ? { ...x, bildzeile: x.bildzeile || bildzeileOderErsterSatz(x), folien } : x)));
+    return { status: 200, body: { folien } };
+  } catch {
+    return UNLESBAR();
+  }
+}
+
+/** Schlägt Antworten auf einen eingefügten Kommentar vor. Liest und schreibt nichts auf LinkedIn. */
+export async function antworten(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const b = await vorbereiten(u);
+  if (!b.ok) return b.antwort;
+  const roh = objekt(eingabe);
+  const kommentar = text(roh.kommentar);
+  if (!kommentar) return fehler('eingabe', 'Füg zuerst den Kommentar ein.');
+  const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  let antwort: string;
+  try {
+    antwort = await b.ki.text({ prompt: buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen }), maxTokens: 2000 });
+  } catch (e) {
+    return kiFehler(e, b.rolle);
+  }
+  try {
+    return { status: 200, body: ohneEszett(parseReplies(extractJson(antwort))) };
+  } catch {
+    return UNLESBAR();
+  }
 }

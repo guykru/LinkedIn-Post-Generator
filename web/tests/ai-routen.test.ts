@@ -60,6 +60,7 @@ function umfeld(): Umfeld {
       const id = `e${zustand.entwuerfe.length + 1}`; zustand.entwuerfe.push({ ...e, id, ueberarbeitungen: 0 }); return id;
     },
     entwurfLaden: async (id) => zustand.entwuerfe.find((e) => e.id === id) ?? null,
+    lernstoff: async () => zustand.entwuerfe.map((e) => ({ serie: e.serie ?? null, ergebnis: e.ergebnis ?? null, varianten: e.varianten })),
     ueberarbeitungZaehlen: async (id) => {
       const e = zustand.entwuerfe.find((x) => x.id === id);
       if (!e || e.ueberarbeitungen >= 5) return false;
@@ -356,4 +357,79 @@ test('ueberarbeiten: verbotene Wörter der Firma stehen im Auftrag', async () =>
   const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'Kürzer' });
   expect(r.status).toBe(200);
   expect(zustand.kiAufrufe.at(-1)!.prompt).toContain('Zauberwortxy');
+});
+
+test('post aus Ticket: Notiz im Auftrag, ohne Stichworte erlaubt, Herkunft gespeichert', async () => {
+  const r = await ablauf.post(umfeld(), { ...eingabe, stichworte: '', notiz: 'INC-4711: Anmeldung dauerte 4 Minuten, Profil 3 GB' });
+  expect(r.status).toBe(200);
+  expect(zustand.kiAufrufe[0].prompt).toContain('<notiz>');
+  expect(zustand.entwuerfe[0].ausNotiz).toBe(true);
+  expect(zustand.entwuerfe[0].titel).toBe('Aus Notiz: INC-4711: Anmeldung dauerte 4 Minuten, Profil 3 GB'.slice(0, 120));
+});
+
+test('post mit Ziel Anfragen: nur mit einem Angebot der Firma, Kontaktweg im Auftrag', async () => {
+  zustand.einstellungen = { angebote: 'Checkliste für die Citrix-Migration', kontaktStichwort: 'CHECKLISTE' };
+  const falsch = await ablauf.post(umfeld(), { ...eingabe, ziel: 'Anfragen gewinnen', angebot: 'Erfundenes Gratis-Audit' });
+  expect(falsch.status).toBe(400);
+  expect(zustand.posts).toBe(0);
+  const r = await ablauf.post(umfeld(), { ...eingabe, ziel: 'Anfragen gewinnen', angebot: 'Checkliste für die Citrix-Migration' });
+  expect(r.status).toBe(200);
+  expect(zustand.kiAufrufe[0].prompt).toContain('CHECKLISTE');
+  expect(zustand.entwuerfe[0].angebot).toBe('Checkliste für die Citrix-Migration');
+});
+
+test('post in einer Serie: zählt die Folgen der eigenen Entwürfe, unbekannte Serie wird abgelehnt', async () => {
+  zustand.einstellungen = { serien: 'Tech-Tipp der Woche' };
+  expect((await ablauf.post(umfeld(), { ...eingabe, serie: 'Ausgedacht' })).status).toBe(400);
+  await ablauf.post(umfeld(), { ...eingabe, serie: 'Tech-Tipp der Woche' });
+  await ablauf.post(umfeld(), { ...eingabe, serie: 'Tech-Tipp der Woche' });
+  expect(zustand.entwuerfe.map((e) => e.serie)).toEqual([{ name: 'Tech-Tipp der Woche', nr: 1 }, { name: 'Tech-Tipp der Woche', nr: 2 }]);
+  expect(zustand.kiAufrufe[1].prompt).toContain('Folge 2');
+});
+
+test('post lernt aus den Ergebnissen der eigenen geposteten Entwürfe', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.entwuerfe[0].ergebnis = { variante: 1, reaktionen: 30, kommentare: 8, aufrufe: 0 };
+  await ablauf.post(umfeld(), eingabe);
+  expect(zustand.kiAufrufe[1].prompt).toContain('Zweiter Text.');
+});
+
+test('hook: bewertet den ersten Satz, speichert die Bewertung an der Variante, zählt nicht als Post', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = JSON.stringify({ note: 6, urteil: 'Zu groß.', vorschlaege: [{ text: 'Besser', note: 8 }] });
+  const r = await ablauf.hook(umfeld(), { entwurfId: 'e1', variante: 0 });
+  expect(r.status).toBe(200);
+  expect(r.body).toMatchObject({ note: 6, urteil: 'Zu gross.', vorschlaege: [{ text: 'Besser', note: 8 }] });
+  expect(zustand.kiAufrufe[1].prompt).toContain('Das ist gross und heiss.');
+  expect(zustand.entwuerfe[0].varianten[0].hook).toMatchObject({ note: 6 });
+  expect(zustand.posts).toBe(1);
+});
+
+test('hook: nimmt die frühere Bewertung mit, wenn ein Vorschlag übernommen wurde', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.entwuerfe[0].varianten[0].hook = { note: 8, urteil: '', vorschlaege: [], uebernommen: true, vorher: { satz: 'ALTERSATZ', note: 6, urteil: 'alt' } };
+  zustand.kiAntwort = JSON.stringify({ note: 8, urteil: 'gut', vorschlaege: [{ text: 'X', note: 9 }] });
+  await ablauf.hook(umfeld(), { entwurfId: 'e1', variante: 0 });
+  expect(zustand.kiAufrufe[1].prompt).toContain('ALTERSATZ');
+});
+
+test('karussell: Folien ohne ß, an der Variante gespeichert; fremder Entwurf 404', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = JSON.stringify({ folien: [{ titel: 'Groß', text: 'a' }, { titel: 'B', text: 'b' }, { titel: 'C', text: 'c' }] });
+  const r = await ablauf.karussell(umfeld(), { entwurfId: 'e1', variante: 2 });
+  expect(r.status).toBe(200);
+  expect((r.body as { folien: { titel: string }[] }).folien[0].titel).toBe('Gross');
+  expect(zustand.entwuerfe[0].varianten[2].folien).toHaveLength(3);
+  expect((await ablauf.karussell(umfeld(), { entwurfId: 'fremd', variante: 0 })).status).toBe(404);
+});
+
+test('antworten: drei Vorschläge und bei Stichwort eine Direktnachricht, zählt nicht als Post', async () => {
+  zustand.einstellungen = { kontaktStichwort: 'CHECKLISTE', angebote: 'Checkliste' };
+  zustand.kiAntwort = JSON.stringify({ antworten: [{ art: 'Kurz', text: 'Danke, groß!' }], nachricht: 'Hier die Checkliste.' });
+  const r = await ablauf.antworten(umfeld(), { kommentar: 'CHECKLISTE bitte', post: 'Mein Post' });
+  expect(r.status).toBe(200);
+  expect(r.body).toEqual({ antworten: [{ art: 'Kurz', text: 'Danke, gross!' }], nachricht: 'Hier die Checkliste.' });
+  expect(zustand.kiAufrufe[0].prompt).toContain('CHECKLISTE bitte');
+  expect(zustand.posts).toBe(0);
+  expect((await ablauf.antworten(umfeld(), { kommentar: '  ' })).status).toBe(400);
 });

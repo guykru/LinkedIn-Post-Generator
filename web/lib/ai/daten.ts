@@ -1,7 +1,7 @@
 import 'server-only';
 import { supabaseAufServer, type Mitgliedschaft, type Rolle } from '@/lib/supabase/server';
 import { normEinstellungen, type Variante } from '@/lib/post-logic';
-import type { Daten, GespeicherterEntwurf } from './typen';
+import type { Daten, GespeicherterEntwurf, Lernstoff } from './typen';
 
 function pruefe<T>(r: { data: T; error: { message: string } | null }): T {
   if (r.error) throw new Error('Datenbankabfrage fehlgeschlagen');
@@ -44,12 +44,17 @@ export async function supabaseDaten(): Promise<Daten> {
     async entwurfSpeichern(e, buchung) {
       return pruefe(await db.rpc('entwurf_speichern', {
         p_buchung: buchung, p_titel: e.titel, p_ton: e.ton, p_varianten: e.varianten, p_pruefen: e.pruefen, p_quelle: e.quelle,
+        p_extra: { serie: e.serie ?? null, angebot: e.angebot ?? null, aus_notiz: !!e.ausNotiz },
       })) as string;
     },
     async entwurfLaden(id) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
       const z = pruefe(await db.from('entwuerfe').select('id, titel, ton, varianten, pruefen, quelle, ueberarbeitungen').eq('id', id).maybeSingle());
       return (z as GespeicherterEntwurf | null) ?? null;
+    },
+    async lernstoff() {
+      const z = pruefe(await db.from('entwuerfe').select('serie, ergebnis, varianten').eq('user_id', user?.id ?? '').order('erstellt', { ascending: false }).limit(200));
+      return (z ?? []) as Lernstoff[];
     },
     async ueberarbeitungZaehlen(id) {
       return pruefe(await db.rpc('ueberarbeitung_zaehlen', { p_entwurf: id })) === true;
