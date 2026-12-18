@@ -14,6 +14,7 @@ const { oeffentlich, verwaltung } = createApp({
   daten: oeffneDaten(process.env.DATEN_DATEI || '/data/daten.db'),
   aktualisierung: await oeffneAktualisierung({ ordner: process.env.BETRIEB_ORDNER || '/betrieb' }),
   hosts: (process.env.HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),
+  teams: process.env.TEAMS === '1',
   maxProStunde: Number(process.env.MAX_PRO_STUNDE) || 60,
 });
 oeffentlich.listen(8080, () => console.log(`Server läuft, KI ${ki.client ? 'bereit' : 'ohne Schlüssel'}`));

@@ -195,3 +195,21 @@ test('Laufzeit: Version abfragen und Update anfordern', async () => {
   assert.equal((await c.einstellungen.version()).angefordert, true);
   assert.equal((await c.einstellungen.aktualisieren()).angefordert, true);
 });
+
+test('ohne Teams darf keine fremde Seite die App einbetten', () => mitServer({}, async (base) => {
+  const csp = (await fetch(base + '/')).headers.get('content-security-policy');
+  assert.match(csp, /frame-ancestors 'none'/);
+}));
+
+test('mit Teams darf nur Teams die Startseite einbetten, die Verwaltung nie', async () => {
+  await mitServer({ teams: true }, async (base) => {
+    const csp = (await fetch(base + '/')).headers.get('content-security-policy');
+    assert.match(csp, /frame-ancestors 'self' https:\/\/teams\.microsoft\.com /);
+    assert.match(csp, /https:\/\/\*\.cloud\.microsoft/);
+    assert.doesNotMatch(csp, /frame-ancestors[^;]*\*(\s|;|$)/, 'kein Platzhalter für beliebige Seiten');
+    assert.match((await fetch(base + '/api/health')).headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  });
+  await mitServer({ teams: true, zugang: 'verwaltung' }, async (base) => {
+    assert.match((await fetch(base + '/')).headers.get('content-security-policy'), /frame-ancestors 'none'/);
+  });
+});

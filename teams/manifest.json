@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.20/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.20",
+  "version": "1.0.0",
+  "id": "e7545c40-4d87-4abb-9866-c1d86dcedc79",
+  "developer": {
+    "name": "flexunite",
+    "websiteUrl": "https://github.com/guykru/linkedin-post-generator",
+    "privacyUrl": "https://github.com/guykru/linkedin-post-generator/blob/main/docs/teams.md",
+    "termsOfUseUrl": "https://github.com/guykru/linkedin-post-generator/blob/main/docs/teams.md"
+  },
+  "name": {
+    "short": "LinkedIn Post",
+    "full": "LinkedIn Post Generator"
+  },
+  "description": {
+    "short": "Gute LinkedIn-Posts für Techniker, im Look von flexunite.",
+    "full": "Aus ein paar Stichworten oder aktuellen Themen der Branche entstehen drei Varianten für einen LinkedIn-Post, mit Bild im flexunite-Look. Keine erfundenen Zahlen, Kunden oder Zitate."
+  },
+  "icons": {
+    "color": "color.png",
+    "outline": "outline.png"
+  },
+  "accentColor": "#0A0D0A",
+  "staticTabs": [
+    {
+      "entityId": "start",
+      "name": "Posts",
+      "contentUrl": "https://{{ADRESSE}}/",
+      "websiteUrl": "https://{{ADRESSE}}/",
+      "scopes": [
+        "personal"
+      ]
+    }
+  ],
+  "validDomains": [
+    "{{ADRESSE}}"
+  ]
+}
