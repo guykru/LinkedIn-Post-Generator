@@ -1,0 +1,93 @@
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import type { Client } from 'pg';
+import { als, frischeDatenbank, neuerNutzer } from './datenbank';
+
+let db: Client;
+let a1: string, a2: string, b1: string, firmaA: string, firmaB: string, entwurfA1: string;
+
+beforeAll(async () => {
+  db = await frischeDatenbank();
+  a1 = await neuerNutzer(db, 'a1@a.example');
+  a2 = await neuerNutzer(db, 'a2@a.example');
+  b1 = await neuerNutzer(db, 'b1@b.example');
+  firmaA = (await als(db, a1, () => db.query(`select firma_anlegen('Firma A') as id`))).rows[0].id;
+  firmaB = (await als(db, b1, () => db.query(`select firma_anlegen('Firma B') as id`))).rows[0].id;
+  await als(db, a1, () => db.query(`insert into einladungen (firma_id, email, rolle) values ($1, 'A2@a.example', 'mitglied')`, [firmaA]));
+  await als(db, a2, () => db.query(`select einladung_einloesen()`));
+  entwurfA1 = (await als(db, a1, () => db.query(
+    `insert into entwuerfe (user_id, firma_id, titel, ton, varianten, pruefen) values ($1, $2, 'T', 'Fachlich', '[]', '[]') returning id`, [a1, firmaA]))).rows[0].id;
+});
+afterAll(async () => { await db?.end(); });
+
+test('firma_anlegen macht die Person zum Verwalter und legt ein leeres Profil an', async () => {
+  const m = await als(db, a1, () => db.query(`select rolle from mitglieder where user_id = $1`, [a1]));
+  expect(m.rows).toEqual([{ rolle: 'verwalter' }]);
+  const p = await als(db, a1, () => db.query(`select was, wen, tabu from firmenprofile where firma_id = $1`, [firmaA]));
+  expect(p.rows).toEqual([{ was: '', wen: '', tabu: '' }]);
+});
+
+test('eine eingelöste Einladung macht die Person zum Mitglied, auch bei anderer Grossschreibung der Adresse', async () => {
+  const m = await als(db, a2, () => db.query(`select firma_id, rolle from mitglieder where user_id = $1`, [a2]));
+  expect(m.rows).toEqual([{ firma_id: firmaA, rolle: 'mitglied' }]);
+});
+
+test('wer schon zu einer Firma gehört, kann keine zweite anlegen', async () => {
+  await expect(als(db, a1, () => db.query(`select firma_anlegen('Zweite')`))).rejects.toThrow();
+});
+
+test('Mitglied liest keine Entwürfe eines Kollegen', async () => {
+  const r = await als(db, a2, () => db.query(`select id from entwuerfe`));
+  expect(r.rowCount).toBe(0);
+});
+
+test('Mitglied ändert keinen Entwurf eines Kollegen', async () => {
+  const r = await als(db, a2, () => db.query(`update entwuerfe set titel = 'gekapert' where id = $1`, [entwurfA1]));
+  expect(r.rowCount).toBe(0);
+});
+
+test('niemand legt einen Entwurf im Namen eines anderen oder in einer fremden Firma an', async () => {
+  await expect(als(db, a2, () => db.query(
+    `insert into entwuerfe (user_id, firma_id, titel, ton, varianten, pruefen) values ($1, $2, 'x', 'Fachlich', '[]', '[]')`, [a1, firmaA]))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(
+    `insert into entwuerfe (user_id, firma_id, titel, ton, varianten, pruefen) values ($1, $2, 'x', 'Fachlich', '[]', '[]')`, [a2, firmaB]))).rejects.toThrow();
+});
+
+test('fremde Firma liest weder Firmenprofil noch Mitglieder noch Firma', async () => {
+  for (const sql of [`select * from firmenprofile where firma_id = $1`, `select * from mitglieder where firma_id = $1`, `select * from firmen where id = $1`]) {
+    const r = await als(db, b1, () => db.query(sql, [firmaA]));
+    expect(r.rowCount, sql).toBe(0);
+  }
+});
+
+test('Mitglied ändert das Firmenprofil nicht, Verwalter schon', async () => {
+  const m = await als(db, a2, () => db.query(`update firmenprofile set was = 'gekapert' where firma_id = $1`, [firmaA]));
+  expect(m.rowCount).toBe(0);
+  const v = await als(db, a1, () => db.query(`update firmenprofile set was = 'IT' where firma_id = $1`, [firmaA]));
+  expect(v.rowCount).toBe(1);
+});
+
+test('Mitglied legt keine Einladung an und macht sich nicht selbst zum Verwalter', async () => {
+  await expect(als(db, a2, () => db.query(`insert into einladungen (firma_id, email, rolle) values ($1, 'x@x.example', 'mitglied')`, [firmaA]))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(`update mitglieder set rolle = 'verwalter' where user_id = $1`, [a2]))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(`insert into mitglieder (firma_id, user_id, rolle) values ($1, $2, 'verwalter')`, [firmaB, a2]))).rejects.toThrow();
+});
+
+test('Verwalter liest die Stilvorlage eines Mitglieds nicht', async () => {
+  await als(db, a2, () => db.query(`insert into personen (user_id, stil) values ($1, 'geheim') on conflict (user_id) do update set stil = excluded.stil`, [a2]));
+  const r = await als(db, a1, () => db.query(`select * from personen where user_id = $1`, [a2]));
+  expect(r.rowCount).toBe(0);
+});
+
+test('Angemeldete lesen Themen, schreiben sie aber nicht', async () => {
+  await db.query(`insert into themen (branche, woche, themen, ohne_suche) values ('IT', '2026-12-14', '[]', false)`);
+  const r = await als(db, a2, () => db.query(`select branche from themen`));
+  expect(r.rowCount).toBe(1);
+  await expect(als(db, a2, () => db.query(`insert into themen (branche, woche, themen, ohne_suche) values ('X', '2026-12-14', '[]', false)`))).rejects.toThrow();
+});
+
+test('ohne Anmeldung ist nichts lesbar', async () => {
+  await db.query('begin');
+  await db.query('set local role anon');
+  await expect(db.query('select * from firmen')).rejects.toThrow();
+  await db.query('rollback');
+});
