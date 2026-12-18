@@ -10,19 +10,16 @@ import { oeffneSpeicher } from '../../m365/speicher.js';
 import { baueGraph } from '../../m365/graph.js';
 import { baueLaufzeit } from '../../m365/laufzeit-m365.js';
 
-const SCHRIFT = 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap';
-
 export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<string, never>> {
   private gestartet = false;
 
   public render(): void {
     if (this.gestartet) return;
     this.gestartet = true;
-    if (!document.querySelector('link[data-post-generator]')) {
-      const link = document.createElement('link');
-      link.rel = 'stylesheet'; link.href = SCHRIFT; link.setAttribute('data-post-generator', '');
-      document.head.appendChild(link);
+    // Gestaltung und Schrift (im Paket, ohne Anfrage an Google) einmal pro Seite
+    if (!document.querySelector('style[data-post-generator]')) {
       const stil = document.createElement('style');
+      stil.setAttribute('data-post-generator', '');
       stil.textContent = STIL;
       document.head.appendChild(stil);
     }

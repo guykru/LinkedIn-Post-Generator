@@ -17,10 +17,12 @@ const DATEIEN = {
   '/app.js': [new URL('app.js', SEITE), JS],
   '/logic.js': [new URL('logic.js', SEITE), JS],
   '/style.css': [new URL('style.css', SEITE), 'text/css; charset=utf-8'],
+  '/schrift.css': [new URL('schrift.css', SEITE), 'text/css; charset=utf-8'],
+  '/schrift/schibsted-grotesk.woff2': [new URL('schrift/schibsted-grotesk.woff2', SEITE), 'font/woff2'],
   '/laufzeit.js': [new URL('laufzeit.js', import.meta.url), JS],
 };
 const KOPF = {
-  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
+  'content-security-policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-cache',

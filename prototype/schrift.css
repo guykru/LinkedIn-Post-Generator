@@ -1,0 +1,9 @@
+/* Schibsted Grotesk (SIL Open Font License, siehe schrift/OFL.txt), mitgeliefert, damit keine Anfrage an Google geht.
+   Eine variable Schrift für alle Stärken von 400 bis 900, Zeichensatz Latin. */
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 900;
+  src: url("schrift/schibsted-grotesk.woff2") format("woff2");
+}

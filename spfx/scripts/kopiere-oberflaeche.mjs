@@ -12,5 +12,9 @@ const html = readFileSync(new URL('index.html', quelle), 'utf8');
 const anfang = html.indexOf('<div class="shell">');
 const ende = html.indexOf('<script', anfang);
 if (anfang < 0 || ende < 0) throw new Error('index.html: Hülle nicht gefunden');
-const css = readFileSync(new URL('style.css', quelle), 'utf8');
+// Die Schrift reist im Paket mit (als data:-Adresse), damit beim Öffnen keine Anfrage an Google geht
+const schrift = readFileSync(new URL('schrift/schibsted-grotesk.woff2', quelle)).toString('base64');
+const fontFace = readFileSync(new URL('schrift.css', quelle), 'utf8').replace('url("schrift/schibsted-grotesk.woff2")', `url("data:font/woff2;base64,${schrift}")`);
+if (!fontFace.includes('data:font/woff2')) throw new Error('schrift.css: Adresse der Schrift nicht gefunden');
+const css = fontFace + '\n' + readFileSync(new URL('style.css', quelle), 'utf8');
 writeFileSync(new URL('huelle.js', ziel), `export const HUELLE = ${JSON.stringify(html.slice(anfang, ende).trim())};\nexport const STIL = ${JSON.stringify(css)};\n`);

@@ -58,6 +58,18 @@ test('liefert nur die Dateien der App aus', () => mitServer({}, async (base) => 
   for (const p of ['/package.json', '/server.js', '/.env', '/%2e%2e/server/server.js']) assert.equal((await fetch(base + p)).status, 404, p);
 }));
 
+test('die Schrift kommt vom eigenen Server, nicht von Google', () => mitServer({}, async (base) => {
+  const html = await (await fetch(base + '/')).text();
+  assert.ok(!html.includes('googleapis') && html.includes('href="schrift.css"'));
+  const css = await fetch(base + '/schrift.css');
+  assert.match(await css.text(), /schrift\/schibsted-grotesk\.woff2/);
+  const schrift = await fetch(base + '/schrift/schibsted-grotesk.woff2');
+  assert.equal(schrift.status, 200);
+  assert.equal(schrift.headers.get('content-type'), 'font/woff2');
+  assert.ok((await schrift.arrayBuffer()).byteLength > 10_000);
+  assert.ok(!schrift.headers.get('content-security-policy').includes('google'));
+}));
+
 test('health meldet, ob ein Schlüssel da ist, ohne ihn zu verraten', async () => {
   await mitServer({}, async (base) => assert.deepEqual(await (await fetch(base + '/api/health')).json(), { ok: true, ki: false }));
   await mitServer({ client: fakeClient([]) }, async (base) => assert.deepEqual(await (await fetch(base + '/api/health')).json(), { ok: true, ki: true }));
