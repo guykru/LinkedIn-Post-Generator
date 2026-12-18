@@ -5,11 +5,9 @@ import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
 import { ENTWUERFE, pruefungFuer } from './daten.js';
+import { frageClaude } from '../prototype/claude-auftrag.js';
 
-const MODEL = 'claude-fable-5-2';
 const MAX_BODY = 100_000;
-const MAX_FORTSETZUNGEN = 5;
-const EFFORT = { quick: 'low', default: 'medium', complex: 'high' };
 const JS = 'text/javascript; charset=utf-8';
 const SEITE = new URL('../prototype/', import.meta.url);
 const DATEIEN = {
@@ -34,43 +32,12 @@ class Meldung extends Error {
 
 function uebersetze(e) {
   if (e instanceof Meldung) return e;
+  if (e && (e.code === 'abgelehnt' || e.code === 'zu_lang')) return new Meldung(e.code, e.message);
   if (e instanceof Anthropic.AuthenticationError) return new Meldung('schluessel_ungueltig', 'Der Anthropic-API-Schlüssel ist ungültig. Hinterlege in den Einstellungen einen gültigen.', 400);
   if (e instanceof Anthropic.RateLimitError) return new Meldung('api_limit', 'Das Limit der Anthropic-Schnittstelle ist erreicht. Versuche es in ein paar Minuten noch einmal.');
   if (e instanceof Anthropic.APIError && e.status === 402) return new Meldung('guthaben', 'Das Anthropic-Konto hat kein Guthaben mehr. Lade es in der Anthropic Console unter Billing auf.');
   if (e instanceof Anthropic.APIConnectionError) return new Meldung('keine_verbindung', 'Der Server erreicht Anthropic gerade nicht. Prüfe die Internetverbindung.');
   return new Meldung('api_fehler', 'Claude hat gerade einen Fehler gemeldet. Versuche es noch einmal.');
-}
-
-// Nur der Text nach dem letzten Werkzeugschritt zählt, davor stehen höchstens Zwischenbemerkungen.
-function antwortText(content) {
-  const letzter = content.findLastIndex((b) => b.type === 'server_tool_use' || b.type.endsWith('_tool_result'));
-  return content.slice(letzter + 1).filter((b) => b.type === 'text').map((b) => b.text).join('');
-}
-
-async function frageClaude(client, { prompt, webSearch, modelTier }, onDelta, signal) {
-  const params = {
-    model: MODEL, max_tokens: 32000,
-    output_config: { effort: EFFORT[modelTier] || 'medium' },
-    betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default',
-    messages: [{ role: 'user', content: prompt }],
-  };
-  if (webSearch) params.tools = [{ type: 'web_search_20260318', name: 'web_search', max_uses: 8 }];
-  const alles = [];
-  for (let i = 0; i <= MAX_FORTSETZUNGEN; i++) {
-    const stream = client.beta.messages.stream(params, { signal });
-    stream.on('text', onDelta);
-    const antwort = await stream.finalMessage();
-    alles.push(...antwort.content);
-    if (antwort.stop_reason === 'pause_turn') {
-      params.messages = [...params.messages, { role: 'assistant', content: antwort.content }];
-      if (antwort.container) params.container = antwort.container.id;
-      continue;
-    }
-    if (antwort.stop_reason === 'refusal') throw new Meldung('abgelehnt', 'Claude möchte dazu nichts schreiben. Formuliere die Stichworte anders.');
-    if (antwort.stop_reason === 'max_tokens') throw new Meldung('zu_lang', 'Die Antwort wurde zu lang und ist unvollständig. Versuche es noch einmal.');
-    return antwortText(alles);
-  }
-  throw new Meldung('zu_lang', 'Die Suche hat zu lange gedauert. Versuche es noch einmal.');
 }
 
 async function lies(req) {
@@ -121,7 +88,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     res.writeHead(200, { ...KOPF, 'content-type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
     try {
-      sende({ text: await frageClaude(aktuell, body, (delta) => sende({ delta }), abbruch.signal) });
+      sende({ text: await frageClaude((p, o) => aktuell.beta.messages.stream(p, o), body, (delta) => sende({ delta }), abbruch.signal) });
     } catch (e) {
       if (abbruch.signal.aborted) return;
       const m = uebersetze(e);
