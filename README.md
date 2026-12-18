@@ -49,6 +49,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Kosten besser im Griff: Beim Betrieb mit Docker zählen auch abgebrochene KI-Aufrufe, ohne eigenes Monatslimit gelten 20 US-Dollar, andere Geräte im Netz brauchen immer eine PIN, und falsche PINs sperren nur das eine Gerät. Das Surface installiert nur Stände, deren Prüfung auf GitHub bestanden ist |
 | 18.12.2026 | Web-App hat jetzt alle Funktionen der Docker-Version: Hook-Check mit Noten, Karussell-PDF, Posts aus Ticket oder Notiz, Posts für Anfragen mit Angeboten und Kontaktweg, Serien, Redaktionskalender mit Outlook-Erinnerungen, Kommentar-Helfer und Lernkurve. Bildvorlage, Serien und Angebote legt der Verwalter pro Firma fest |
 | 18.12.2026 | Aktuelle Themen mit Suchgebiet: alles durchsuchen wie bisher oder gezielt nach Sicherheit, Microsoft 365, Citrix, Cloud, Netzwerk, KI oder einem eigenen Begriff |
 | 18.12.2026 | Web-App: Schreibvorgaben pro Firma (Ton, Länge, Sprache, Anrede, Emojis, Hashtags, Schlusszeile, verbotene Wörter), Knopf «In LinkedIn öffnen» und die Prüfung «Klingt das nach KI?». Die Web-App nutzt jetzt dieselbe Logik wie die Docker-Version |
@@ -95,11 +96,11 @@ docker compose up -d --build --wait
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
-- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
+- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar (ohne eigene Angabe 20 US-Dollar, 0 heisst kein Limit). Auch abgebrochene Aufrufe werden gezählt. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
 
   <img src="docs/images/kosten.png" alt="Modell und Kosten: Verbrauch im Monat, Modellwahl und Monatslimit" width="560">
 - **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
-- **Zugriff:** Ohne PIN kann jeder im selben Netz die App benutzen. Unter «Einstellungen» lässt sich auf dem Rechner selbst eine PIN aus 4 bis 12 Ziffern setzen. Andere Geräte fragen dann danach, 30 Tage lang einmal pro Browser, und nach fünf falschen Versuchen ist 15 Minuten Pause. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
+- **Zugriff:** Andere Geräte im Netz können die App erst nutzen, wenn auf dem Rechner selbst unter «Einstellungen» eine PIN aus 4 bis 12 Ziffern festgelegt ist. So kann niemand im Netz den Schlüssel auf deine Kosten verwenden. Die Geräte fragen dann nach der PIN, 30 Tage lang einmal pro Browser. Nach fünf falschen Versuchen ist für dieses eine Gerät 15 Minuten Pause, jede weitere Sperre dauert doppelt so lang. Ist die PIN-Datei beschädigt, bleibt das Netz gesperrt, bis eine neue PIN gesetzt ist. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
 - **Speicher:** Profil, Stilvorlage, Einstellungen und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 
 ### Aktualisieren
@@ -112,7 +113,7 @@ Einmalig einrichten, auf Windows:
 powershell -ExecutionPolicy Bypass -File automatik-einrichten.ps1
 ```
 
-Das legt zwei geplante Aufgaben an: alle 15 Minuten ein Update, und jede Minute ein kurzer Blick, ob der Knopf gedrückt wurde. Beide laufen nur, solange der Benutzer angemeldet ist. Der Container selbst bekommt keinen Zugriff auf Docker oder Git, er legt nur die leere Datei `betrieb/anfrage` ab.
+Das legt zwei geplante Aufgaben an: alle 15 Minuten ein Update, und jede Minute ein kurzer Blick, ob der Knopf gedrückt wurde. Beide laufen nur, solange der Benutzer angemeldet ist. Der Container selbst bekommt keinen Zugriff auf Docker oder Git, er legt nur die leere Datei `betrieb/anfrage` ab. Installiert wird nur ein Stand von main, bei dem der Ablauf «Prüfen» auf GitHub bestanden hat. Ein neuerer, noch ungeprüfter Stand wartet, bis seine Prüfung grün ist.
 
 Von Hand geht es auch. Ein Befehl holt den neuesten Stand von `main` und baut die App nur neu, wenn es etwas Neues gibt. Startet die neue Fassung nicht, läuft die alte weiter.
 

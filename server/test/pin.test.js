@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../server.js';
@@ -45,6 +45,46 @@ test('PIN: nach fünf falschen Versuchen ist 15 Minuten Pause, auch für die ric
   }, () => zeit);
 });
 
+test('PIN: falsche Versuche eines Geräts sperren andere Geräte nicht', async () => {
+  await mitPin(async (pin) => {
+    await pin.setze('4711');
+    for (let i = 0; i < 5; i++) pin.anmelden('0000', '10.0.0.9');
+    assert.equal(pin.anmelden('4711', '10.0.0.9').gesperrt, true);
+    assert.ok(pin.anmelden('4711', '10.0.0.5').zeichen);
+  });
+});
+
+test('PIN: jede weitere Sperre desselben Geräts dauert doppelt so lang', async () => {
+  let zeit = 1_000_000;
+  await mitPin(async (pin) => {
+    await pin.setze('4711');
+    const fuenfFalsche = () => { for (let i = 0; i < 5; i++) pin.anmelden('0000', 'x'); };
+    fuenfFalsche();
+    zeit += 15 * 60_000 + 1;
+    fuenfFalsche(); // zweite Sperre: 30 Minuten
+    zeit += 15 * 60_000 + 1;
+    assert.equal(pin.anmelden('4711', 'x').gesperrt, true);
+    zeit += 15 * 60_000;
+    assert.ok(pin.anmelden('4711', 'x').zeichen);
+  }, () => zeit);
+});
+
+test('PIN: eine beschädigte PIN-Datei lässt den Schutz an, bis auf dem Rechner eine neue PIN gesetzt ist', async () => {
+  const d = await mkdtemp(join(tmpdir(), 'lpg-pin-'));
+  try {
+    await writeFile(join(d, 'pin'), '{kaputt');
+    const meldungen = [];
+    const pin = await oeffnePin({ datei: join(d, 'pin'), log: (m) => meldungen.push(m) });
+    assert.equal(pin.gesetzt(), true);
+    assert.equal(pin.defekt(), true);
+    assert.equal(pin.anmelden('4711').zeichen, undefined);
+    assert.match(meldungen.join(), /PIN-Datei/);
+    await pin.setze('4711');
+    assert.equal(pin.defekt(), false);
+    assert.ok(pin.anmelden('4711').zeichen);
+  } finally { await rm(d, { recursive: true }); }
+});
+
 test('PIN: ein Zeichen läuft nach 30 Tagen ab', async () => {
   let zeit = 1_000_000;
   await mitPin(async (pin) => {
@@ -67,7 +107,14 @@ async function mitApp(fn) {
 const ruf = (base, method, pfad, body, headers = {}) => fetch(base + pfad, { method, headers: { origin: base, ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, body: body && JSON.stringify(body) });
 
 test('mit PIN sind die Daten im Netz erst nach der Anmeldung erreichbar, auf dem Rechner selbst immer', () => mitApp(async ([a, lokal]) => {
-  assert.deepEqual(await (await ruf(a, 'GET', '/api/pin')).json(), { gesetzt: false, angemeldet: true, aenderbar: false });
+  // Ohne PIN bleibt das Netz aussen vor: sonst könnte jedes Gerät den Schlüssel nutzen
+  assert.deepEqual(await (await ruf(a, 'GET', '/api/pin')).json(), { gesetzt: false, angemeldet: false, aenderbar: false });
+  for (const [m, p, b] of [['GET', '/api/daten/firma/profil'], ['POST', '/api/sample', { prompt: 'x' }]]) {
+    const res = await ruf(a, m, p, b);
+    assert.equal(res.status, 403, p);
+    assert.equal((await res.json()).error.code, 'pin_fehlt');
+  }
+  assert.equal((await ruf(lokal, 'GET', '/api/daten/firma/profil')).status, 200);
   assert.equal((await ruf(a, 'PUT', '/api/pin', { pin: '4711' })).status, 403);
   for (const p of ['12', 'abcd', '1234567890123', 4711]) assert.equal((await ruf(lokal, 'PUT', '/api/pin', { pin: p })).status, 400, String(p));
   assert.equal((await ruf(lokal, 'PUT', '/api/pin', { pin: '4711' })).status, 200);
@@ -95,7 +142,7 @@ test('mit PIN sind die Daten im Netz erst nach der Anmeldung erreichbar, auf dem
   assert.deepEqual(await (await ruf(a, 'GET', '/api/pin', undefined, kopf)).json(), { gesetzt: true, angemeldet: true, aenderbar: false });
 
   assert.equal((await ruf(lokal, 'DELETE', '/api/pin')).status, 200);
-  assert.equal((await ruf(a, 'GET', '/api/daten/firma/profil')).status, 200);
+  assert.equal((await ruf(a, 'GET', '/api/daten/firma/profil', undefined, kopf)).status, 403);
 }));
 
 test('zu viele falsche PINs: der Server bremst mit Status 429', () => mitApp(async ([a, lokal]) => {
