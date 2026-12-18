@@ -118,10 +118,11 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
     }
   }
   parts.push('', EHRLICH, '', HANDWERK, '',
+    'Zu jeder Variante gehört eine Bildzeile: die Kernaussage des Posts als Schlagzeile für ein Bild, höchstens 60 Zeichen, ohne Hashtags, ohne Anführungszeichen, ohne Punkt am Ende. Auch für sie gilt die Ehrlichkeitsregel.',
     'Erstelle zusätzlich eine Prüfliste: jede Zahl, jeder Name und jede Behauptung im Post, die der Nutzer vor dem Veröffentlichen prüfen sollte, je ein kurzer Satz. Nenne dabei, woher die Angabe stammt.',
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"varianten": [{"titel": "zwei bis drei Wörter", "text": "der Post"}, {"titel": "...", "text": "..."}, {"titel": "...", "text": "..."}], "pruefen": ["Hinweis 1", "Hinweis 2"]}');
+    '{"varianten": [{"titel": "zwei bis drei Wörter", "text": "der Post", "bildzeile": "Schlagzeile für das Bild"}, {"titel": "...", "text": "...", "bildzeile": "..."}, {"titel": "...", "text": "...", "bildzeile": "..."}], "pruefen": ["Hinweis 1", "Hinweis 2"]}');
   return parts.join('\n');
 }
 
@@ -131,6 +132,7 @@ export function parseVariants(value) {
   const varianten = list.slice(0, 3).map((v, i) => ({
     titel: v && typeof v.titel === 'string' && v.titel.trim() ? v.titel.trim() : `Variante ${i + 1}`,
     text: v && typeof v.text === 'string' ? v.text.trim() : '',
+    bildzeile: bildzeileOderErsterSatz(v),
   }));
   if (varianten.length < 3 || varianten.some((v) => !v.text)) throw new Error('Die Antwort enthielt keine drei vollständigen Varianten.');
   const pruefen = Array.isArray(value.pruefen) ? value.pruefen.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()) : [];
@@ -201,4 +203,29 @@ export function ohneEszett(value) {
   if (Array.isArray(value)) return value.map(ohneEszett);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, ohneEszett(v)]));
   return value;
+}
+
+export const BILDZEILE_MAX = 90;
+
+// Die Bildzeile der KI, sonst der erste Satz des Posts, immer auf BILDZEILE_MAX gekürzt.
+export function bildzeileOderErsterSatz(v) {
+  const own = v && typeof v.bildzeile === 'string' ? v.bildzeile.trim() : '';
+  const text = v && typeof v.text === 'string' ? v.text.trim() : '';
+  let line = own || (text.split(/(?<=[.!?])\s|\n/)[0] || '').trim();
+  if (line.length > BILDZEILE_MAX) line = line.slice(0, BILDZEILE_MAX - 1).trimEnd() + '…';
+  return line;
+}
+
+// Bricht Text in Zeilen um. measure(text) liefert die Breite, maxWidth ist die erlaubte Breite.
+// Ein einzelnes Wort, das breiter ist als die Zeile, bekommt eine eigene Zeile.
+export function wrapText(text, maxWidth, measure) {
+  const words = String(text ?? '').split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = '';
+  for (const word of words) {
+    const next = line ? line + ' ' + word : word;
+    if (line && measure(next) > maxWidth) { lines.push(line); line = word; } else line = next;
+  }
+  if (line) lines.push(line);
+  return lines;
 }

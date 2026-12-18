@@ -208,6 +208,62 @@ async function copyPost(btn) {
   render();
 }
 
+// ---------- Bild zum Post ----------
+const BILD = { size: 1200, pad: 96, bg: '#050705', glow: '#1a2a0c', green: '#8FDC3C', white: '#ffffff', font: '"Schibsted Grotesk", system-ui, sans-serif' };
+function drawX(ctx, x, y, s) { // das Knoten-X aus dem Logo, s = Kantenlänge
+  const u = s / 40;
+  ctx.strokeStyle = BILD.green; ctx.fillStyle = BILD.green; ctx.lineWidth = 4.5 * u;
+  ctx.beginPath(); ctx.moveTo(x + 7 * u, y + 9 * u); ctx.lineTo(x + 27 * u, y + 30 * u);
+  ctx.moveTo(x + 34 * u, y + 5 * u); ctx.lineTo(x + 7 * u, y + 34 * u); ctx.stroke();
+  for (const [rx, ry] of [[2, 4], [29, 0], [2, 29], [22, 25]]) ctx.fillRect(x + rx * u, y + ry * u, 10 * u, 10 * u);
+}
+function drawLogo(ctx, x, y, size) { // Wortmarke: fle + X + unite, y = Grundlinie
+  ctx.font = '800 ' + size + 'px ' + BILD.font; ctx.fillStyle = BILD.white; ctx.textBaseline = 'alphabetic';
+  ctx.fillText('fle', x, y);
+  const w1 = ctx.measureText('fle').width; const xs = size * 1.05;
+  drawX(ctx, x + w1 + size * 0.03, y - xs * 0.86, xs);
+  ctx.fillStyle = BILD.white; ctx.fillText('unite', x + w1 + xs + size * 0.04, y);
+}
+async function drawBild(canvas, zeile) {
+  const S = BILD.size, P = BILD.pad; canvas.width = S; canvas.height = S;
+  try { await Promise.all([document.fonts.load('900 96px "Schibsted Grotesk"'), document.fonts.load('800 56px "Schibsted Grotesk"')]); } catch { /* Ersatzschrift */ }
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = BILD.bg; ctx.fillRect(0, 0, S, S);
+  const g = ctx.createRadialGradient(S * 0.55, S * 0.5, 0, S * 0.55, S * 0.5, S * 0.7);
+  g.addColorStop(0, BILD.glow); g.addColorStop(1, 'rgba(5,7,5,0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  drawLogo(ctx, P, P + 50, 60);
+  // Schlagzeile: grösste Schrift, mit der sie in höchstens sechs Zeilen passt
+  let size = 112, lines = [];
+  for (; size >= 56; size -= 8) {
+    ctx.font = '900 ' + size + 'px ' + BILD.font;
+    lines = L.wrapText(zeile, S - 2 * P, (t) => ctx.measureText(t).width);
+    if (lines.length <= 6 && lines.every((t) => ctx.measureText(t).width <= S - 2 * P)) break;
+  }
+  const lh = size * 1.12; const blockH = lines.length * lh;
+  let y = Math.max(P + 170, (S - blockH) / 2 + size * 0.2);
+  ctx.fillStyle = BILD.white; ctx.textBaseline = 'alphabetic';
+  for (const t of lines.slice(0, 7)) { ctx.fillText(t, P, y + size * 0.8); y += lh; }
+  // Knotenlinie unten, das Motiv aus dem Logo
+  const by = S - P - 14; ctx.fillStyle = BILD.green; ctx.fillRect(P, by, 28, 28);
+  ctx.fillRect(P + 28, by + 11, S - 2 * P - 56, 6); ctx.fillRect(S - P - 28, by, 28, 28);
+}
+function redrawBild() {
+  const c = document.getElementById('bild'); const r = state.result;
+  if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '');
+}
+async function saveBild() {
+  const c = document.getElementById('bild'); if (!c) return;
+  try {
+    const blob = await new Promise((ok) => c.toBlob(ok, 'image/png'));
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!dl || !blob) throw new Error('nicht verfügbar');
+    await dl.save({ filename: 'linkedin-post-bild.png', data: blob });
+    hint = 'Bild gespeichert. Häng es in LinkedIn an deinen Post an.';
+  } catch { hint = 'Speichern ging hier nicht direkt. Klick mit der rechten Maustaste auf das Bild und wähl «Bild speichern unter».'; }
+  renderStatus();
+}
+
 // ---------- Zeichnen ----------
 function chips(label, options, current, pick) {
   return h('div', { class: 'field', role: 'group', 'aria-label': label },
@@ -259,14 +315,22 @@ function viewNeu() {
 }
 function viewResult() {
   const r = state.result; const v = r.varianten[state.v] || r.varianten[0];
+  if (typeof v.bildzeile !== 'string') v.bildzeile = L.bildzeileOderErsterSatz(v);
   return h('div', { class: 'col' }, r.ausThema ? null : steps(),
     h('div', null, h('h1', null, 'Dein Post in drei Varianten'), h('p', { class: 'lead' }, 'Jede Variante beginnt anders. Der erste Satz entscheidet, ob jemand weiterliest.')),
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Variante' }, r.varianten.map((x, i) =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': String(i === state.v), disabled: !!busy, onclick: () => { state.v = i; hint = null; render(); } }, x.titel))),
     h('div', { class: 'result' },
-      h('div', { class: 'preview' },
-        h('div', { class: 'who' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, 'in'), h('div', null, h('strong', null, 'Vorschau'), h('small', null, 'So erscheint der Text auf LinkedIn'))),
-        h('p', { class: 'post', id: 'post' }, v.text)),
+      h('div', { class: 'left' },
+        h('div', { class: 'preview' },
+          h('div', { class: 'who' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, 'in'), h('div', null, h('strong', null, 'Vorschau'), h('small', null, 'So erscheint der Text auf LinkedIn'))),
+          h('p', { class: 'post', id: 'post' }, v.text)),
+        h('div', { class: 'card' }, h('h2', null, 'Bild zum Post'),
+          h('p', { class: 'small' }, 'Mit Logo und Farben von flexunite. Lade es herunter und häng es in LinkedIn an den Post an.'),
+          h('canvas', { id: 'bild', class: 'bild', width: '1200', height: '1200', role: 'img', 'aria-label': 'Bild zum Post mit flexunite-Logo und der Schlagzeile' }),
+          h('div', { class: 'field' }, h('label', { for: 'bildzeile' }, 'Schlagzeile auf dem Bild'),
+            h('input', { type: 'text', id: 'bildzeile', value: v.bildzeile || '', maxlength: String(L.BILDZEILE_MAX), oninput: (e) => { v.bildzeile = L.ohneEszett(e.target.value); redrawBild(); }, onchange: () => saveDraft(r) })),
+          h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: saveBild }, 'Bild herunterladen'))),
       h('div', { class: 'tools' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: (e) => copyPost(e.currentTarget) }, 'Text kopieren'),
         h('div', { class: 'pair' }, WUENSCHE.map((w) => h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => refine(w) }, w))),
@@ -328,6 +392,7 @@ function render() {
   $storage.textContent = store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil }[state.view] || viewNeu;
   $main.replaceChildren(view());
+  redrawBild();
 }
 
 // ---------- Start ----------

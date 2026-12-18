@@ -97,3 +97,29 @@ test('Aufträge an die KI enthalten kein Eszett und verlangen Schweizer Rechtsch
   assert.ok(p.includes('Schweizer Rechtschreibung'));
   for (const q of [p, L.buildQuestionsPrompt({ stichworte: 'x', ton: 'Lustig', branche: 'IT', profil: {} }), L.buildTopicsPrompt({ branche: 'IT', heute: '2026-12-18' }), L.buildRefinePrompt({ text: 'x', wunsch: 'Kürzer', profil: {} })]) assert.ok(!q.includes('\u00df'));
 });
+
+test('parseVariants liefert eine Bildzeile, notfalls den ersten Satz', () => {
+  const r = L.parseVariants({ varianten: [
+    { titel: 'A', text: 'Erster Satz. Zweiter Satz.', bildzeile: ' Proben rettet den Montag ' },
+    { titel: 'B', text: 'Nur ein Satz hier! Und mehr.' },
+    { titel: 'C', text: 'x'.repeat(300) },
+  ] });
+  assert.equal(r.varianten[0].bildzeile, 'Proben rettet den Montag');
+  assert.equal(r.varianten[1].bildzeile, 'Nur ein Satz hier!');
+  assert.equal(r.varianten[2].bildzeile.length, L.BILDZEILE_MAX);
+  assert.ok(r.varianten[2].bildzeile.endsWith('…'));
+});
+
+test('buildPostPrompt verlangt eine Bildzeile', () => {
+  const p = L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [] });
+  assert.ok(p.includes('"bildzeile"'));
+  assert.ok(p.includes('höchstens 60 Zeichen'));
+});
+
+test('wrapText bricht nach Breite um', () => {
+  const m = (s) => s.length;
+  assert.deepEqual(L.wrapText('eins zwei drei vier', 9, m), ['eins zwei', 'drei vier']);
+  assert.deepEqual(L.wrapText('Donaudampfschiff ab', 5, m), ['Donaudampfschiff', 'ab']);
+  assert.deepEqual(L.wrapText('   ', 5, m), []);
+  assert.deepEqual(L.wrapText(null, 5, m), []);
+});
