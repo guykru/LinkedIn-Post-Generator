@@ -33,10 +33,18 @@ p { margin: 0; }
 }
 main { min-width: 0; padding: 44px clamp(20px, 5vw, 64px) 72px; }
 .col { max-width: 720px; display: flex; flex-direction: column; gap: 26px; }
-.col:has(> .result), .col:has(> .grid), .col:has(> form > .grid) { max-width: 1080px; }
+.col:has(> .result), .col:has(> .grid), .col:has(> form > .grid), .col:has(> .fragen) { max-width: 1240px; }
+.col:has(> .neu) { max-width: 1400px; }
 .col > form.col { max-width: none; }
 
 /* ---------- Seitenleiste ---------- */
+/* In Teams und SharePoint stehen Logo und Name schon im Kopf der Umgebung. */
+.eingebettet .brand { display: none; }
+.eingebettet main { padding-top: 32px; }
+/* In Teams füllt jede Seite die ganze Fläche. Nur Fliesstext bleibt lesbar schmal. */
+.eingebettet main { padding-left: clamp(20px, 3vw, 48px); padding-right: clamp(20px, 3vw, 48px); }
+.eingebettet .col, .eingebettet .col.breit, .eingebettet .col:has(> .neu), .eingebettet .col:has(> .result), .eingebettet .col:has(> .grid),
+.eingebettet .col:has(> form > .grid), .eingebettet .col:has(> .fragen), .eingebettet .col:has(> .zweispaltig), .eingebettet .neu-haupt, .eingebettet .fragen { max-width: none; }
 .brand { display: grid; grid-template-columns: 40px minmax(0, 1fr); column-gap: 12px; align-items: center; padding: 0 6px; }
 .appicon { display: block; width: 40px; height: 40px; border-radius: 9px; grid-row: 1 / span 2; }
 .appname { margin: 0; font-size: 15px; font-weight: 800; letter-spacing: -.2px; line-height: 1.2; }
@@ -141,6 +149,33 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-size: 12.5px; font-weight: 600; color: var(--dim); padding: 0 0 8px; }
 td { padding: 9px 12px 9px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 
+/* ---------- Neuer Post: Eingabe links, Hilfe rechts ---------- */
+.neu { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; align-items: start; }
+.neu-haupt { display: flex; flex-direction: column; gap: 26px; min-width: 0; max-width: 960px; }
+.neu-seite { display: none; flex-direction: column; gap: 14px; position: sticky; top: 24px; }
+.neu-seite .card { background: transparent; }
+.tipps { list-style: none; padding: 0 !important; display: flex; flex-direction: column; gap: 10px; font-size: 14px; color: var(--muted); }
+.tipps li { padding-left: 18px; position: relative; }
+.tipps li::before { content: ""; position: absolute; left: 0; top: .55em; width: 7px; height: 7px; background: var(--green); }
+.tipps strong { color: var(--text); font-weight: 600; }
+.zuletzt { list-style: none; padding: 0 !important; display: flex; flex-direction: column; }
+.zuletzt button { width: 100%; display: flex; justify-content: space-between; gap: 12px; align-items: baseline; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; font-size: 14px; font-weight: 600; color: var(--text); }
+.zuletzt li:first-child button { border-top: 0; }
+.zuletzt button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zuletzt button small { flex: none; color: var(--dim); font-weight: 500; font-size: 12.5px; }
+.zuletzt button:hover span { color: var(--green); }
+.fragen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 720px; }
+/* Einstellungen: links wie die App schreibt, rechts Schlüssel, Kosten und Betrieb */
+.zweispaltig { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; align-items: start; }
+.spalte { display: flex; flex-direction: column; gap: 26px; min-width: 0; }
+.col:has(> .zweispaltig) { max-width: 1240px; }
+@media (min-width: 1180px) {
+  .neu { grid-template-columns: minmax(0, 1fr) minmax(280px, 420px); gap: 40px; }
+  .neu-seite { display: flex; }
+  .fragen { grid-template-columns: repeat(3, minmax(0, 1fr)); max-width: none; }
+  .zweispaltig { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap: 32px; }
+  .panel.zwei { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+}
 /* ---------- Hook-Check und Karussell ---------- */
 .hook { border-color: #33421c; }
 .note { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 18px; row-gap: 6px; align-items: center; }
@@ -187,7 +222,7 @@ label.btn:has(+ input:focus-visible) { outline: 2px solid var(--green); outline-
 @media (max-width: 860px) { .vorlage { grid-template-columns: minmax(0, 1fr); } .vorlage .bild { max-width: 240px; } }
 
 /* ---------- Kalender, Lernkurve, Ergebnis ---------- */
-.col.breit { max-width: 1080px; }
+.col.breit { max-width: 1240px; }
 .kalender { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; background: var(--panel); }
 .woche { display: grid; grid-template-columns: repeat(7, minmax(104px, 1fr)); }
 .woche + .woche { border-top: 1px solid var(--line); }

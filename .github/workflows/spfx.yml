@@ -1,0 +1,32 @@
+name: SharePoint-App
+
+on:
+  push:
+    branches: [main]
+    paths: ['spfx/**', 'prototype/**', '.github/workflows/spfx.yml']
+  pull_request:
+    paths: ['spfx/**', 'prototype/**', '.github/workflows/spfx.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  paket:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: spfx
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: spfx/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linkedin-post-generator-sppkg
+          path: spfx/sharepoint/solution/linkedin-post-generator.sppkg

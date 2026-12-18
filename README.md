@@ -27,6 +27,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
+- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel, Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten ([Anleitung](docs/teams.md)).
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
 - **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
@@ -34,6 +35,10 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
 ![Bild zum Post im flexunite-Look](docs/images/bild.png)
+
+![SharePoint-App in Teams: Neuer Post mit Tipps und letzten Entwürfen](docs/images/teams-start.png)
+
+![SharePoint-App: eigener Schlüssel, Daten im OneDrive](docs/images/teams-einstellungen.png)
 
 <img src="docs/images/hook.png" alt="Hook-Check: Note für den ersten Satz und drei stärkere Einstiege mit eigener Note" width="560">
 
@@ -49,6 +54,9 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | In Teams füllt jetzt jede Seite die ganze Fläche |
+| 18.12.2026 | Breite Bildschirme besser genutzt: «Neuer Post» mit Tipps und letzten Entwürfen rechts, Rückfragen nebeneinander, Einstellungen in zwei Spalten, Kalender und Kommentar-Helfer breiter. Die Teams-App hat jetzt alle neuen Funktionen (Hook-Check, Karussell, Kalender, Kommentar-Helfer, Serien, Anfragen, Datensicherung), Logo nur noch einmal im Kopf |
+| 18.12.2026 | SharePoint-App für Microsoft Teams: in der linken Leiste anheftbar, eigener Anthropic-Schlüssel pro Person, Daten im eigenen OneDrive, kein Server nötig. Anleitung in [docs/teams.md](docs/teams.md) |
 | 18.12.2026 | Alle Befunde der unabhängigen Prüfung behoben. Web-App: Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare und Überarbeiten zählen gegen ein Tageslimit von 40 pro Person, Themen werden je Suchgebiet eine Woche lang zwischengespeichert, lange Antworten kommen vollständig an, strenge Sicherheitsregeln für den Browser, neue Konten nur mit Einladung. Beide Versionen: Kalender plant erst beim Verlassen des Datumsfelds, Kommentar-Helfer erkennt das Stichwort nur als ganzes Wort und nennt das richtige Angebot, feste Hashtags zählen zur erlaubten Zahl, Folgennummern zählen nur Gepostetes |
 | 18.12.2026 | Kosten besser im Griff: Beim Betrieb mit Docker zählen auch abgebrochene KI-Aufrufe, ohne eigenes Monatslimit gelten 20 US-Dollar, andere Geräte im Netz brauchen immer eine PIN, und falsche PINs sperren nur das eine Gerät. Das Surface installiert nur Stände, deren Prüfung auf GitHub bestanden ist |
 | 18.12.2026 | Web-App hat jetzt alle Funktionen der Docker-Version: Hook-Check mit Noten, Karussell-PDF, Posts aus Ticket oder Notiz, Posts für Anfragen mit Angeboten und Kontaktweg, Serien, Redaktionskalender mit Outlook-Erinnerungen, Kommentar-Helfer und Lernkurve. Bildvorlage, Serien und Angebote legt der Verwalter pro Firma fest |
@@ -80,7 +88,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
 | 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und unabhängig geprüft (alle Befunde vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | geplant |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`), im Mandanten bereitgestellt, zuerst nur für Guy |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |

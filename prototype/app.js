@@ -5,6 +5,9 @@ const MODEL = 'claude-fable-5-2';
 const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['kalender', 'Kalender'], ['kommentare', 'Kommentare'], ['profil', 'Firmenprofil']];
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
+// Wo die Daten liegen: 'onedrive' (SharePoint-App), 'server' (Docker), sonst Claude oder Browser
+const ORT = (window.claude && window.claude.ort) || (SERVER ? 'server' : null);
+if (ORT === 'onedrive') document.body.classList.add('eingebettet');
 VIEWS.push(['einstellungen', 'Einstellungen']);
 const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Natürlicher', 'Neu schreiben'];
 
@@ -178,21 +181,21 @@ async function initStore() {
     if (e.exists && !dirty.stil) state.stil = String(e.data().stil || '');
     const remoteDrafts = (d.docs || []).map((x) => x.data()).filter((x) => x && x.id);
     if (remoteDrafts.length) state.drafts = remoteDrafts.sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
-  } catch { store.remote = false; }
+  } catch (e) { store.remote = false; if (e && e.code === 'keine_freigabe') err = e.message; }
   render();
 }
 async function saveProfil() {
   err = null;
   local.set('profil', state.profil); local.set('stil', state.stil);
-  let remoteOk = false;
+  let remoteOk = false; let fehlerAblage = null;
   if (store.remote) {
     try {
       await store.db.doc('firma/profil').set(Object.assign({}, state.profil));
       await store.db.doc('data/users/' + store.uid + '/einstellungen').set({ stil: state.stil });
       remoteOk = true;
-    } catch { remoteOk = false; }
+    } catch (e) { remoteOk = false; fehlerAblage = e; }
   }
-  if (SERVER && !remoteOk) { hint = null; err = 'Der Server ist nicht erreichbar. Das Profil ist noch nicht gespeichert, versuche es noch einmal.'; render(); return; }
+  if (SERVER && !remoteOk) { hint = null; err = L.ablageFehler(ORT, fehlerAblage, 'Das Profil ist noch nicht gespeichert, versuche es noch einmal.'); render(); return; }
   dirty.profil = false; dirty.stil = false;
   hint = remoteOk ? 'Profil gespeichert.' : 'Profil in diesem Browser gespeichert.';
   render();
@@ -204,13 +207,13 @@ async function saveDraft(draft) {
   local.set('drafts', state.drafts.slice(0, 50));
   if (SERVER) {
     try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); offen.erledigt(draft.id); }
-    catch { offen.merke(draft.id); err = 'Der Entwurf liegt erst in diesem Browser, der Server ist nicht erreichbar. Er wird später nachgereicht.'; renderStatus(); }
+    catch (e) { offen.merke(draft.id); err = L.ablageFehler(ORT, e, 'Der Entwurf liegt erst in diesem Browser und wird später nachgereicht.'); renderStatus(); }
   } else if (store.remote) { try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); } catch { /* bleibt lokal */ } }
 }
 async function deleteDraft(id) {
   if (SERVER) {
     try { await store.db.doc(draftsPath() + '/' + id).delete(); offen.erledigt(id); err = null; }
-    catch { err = 'Der Server ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.'; renderStatus(); return; }
+    catch (e) { err = L.ablageFehler(ORT, e, 'Der Entwurf ist noch nicht gelöscht.'); renderStatus(); return; }
   }
   state.drafts = state.drafts.filter((d) => d.id !== id);
   local.set('drafts', state.drafts);
@@ -222,7 +225,7 @@ async function deleteDraft(id) {
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
-  if (view === 'einstellungen' && SERVER) { ladeVersion(); ladeVerbrauch(); }
+  if (view === 'einstellungen' && SERVER) { if (SERVER.version) ladeVersion(); if (SERVER.verbrauch) ladeVerbrauch(); }
   if (['entwuerfe', 'kalender', 'kommentare', 'profil', 'einstellungen'].includes(view)) frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
@@ -393,7 +396,7 @@ function saveSchluessel() {
 }
 function saveGruendlichkeit(wert) {
   run('Die Gründlichkeit wird gespeichert', async () => {
-    if (!store.db) throw new Error('Der Server ist nicht erreichbar. Lade die Seite neu und versuche es noch einmal.');
+    if (!store.db) throw new Error(L.ablageFehler(ORT, null, 'Lade die Seite neu und versuche es noch einmal.'));
     await store.db.doc('einstellungen/ki').set({ gruendlichkeit: wert });
     state.gruendlichkeit = wert;
     hint = 'Gespeichert. Claude schreibt ab jetzt mit Gründlichkeit «' + wert + '».';
@@ -597,7 +600,7 @@ function viewNeu() {
   if (state.step === 2 && state.fragen.length === 3) {
     return h('div', { class: 'col' }, steps(),
       h('div', null, h('h1', null, 'Drei kurze Rückfragen'), h('p', { class: 'lead' }, 'Antworte so, wie du es einem Kollegen am Kaffeeautomaten erzählen würdest. Du kannst Fragen auch leer lassen.')),
-      state.fragen.map((frage, i) => h('div', { class: 'card' }, area('a' + i, (i + 1) + '. ' + frage, state.antworten[i], 2, (v) => { state.antworten[i] = v; }))),
+      h('div', { class: 'fragen' }, state.fragen.map((frage, i) => h('div', { class: 'card' }, area('a' + i, (i + 1) + '. ' + frage, state.antworten[i], 3, (v) => { state.antworten[i] = v; })))),
       statusBlock(),
       h('div', { class: 'row' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: () => writePost(null) }, 'Drei Varianten schreiben'),
@@ -608,6 +611,7 @@ function viewNeu() {
   const serien = L.serienListe(state.e.serien); const angebote = L.angebotListe(state.e.angebote);
   return h('div', { class: 'col' }, notizModus ? null : steps(),
     h('div', null, h('h1', null, 'Worüber willst du posten?'), h('p', { class: 'lead' }, notizModus ? 'Aus einem gelösten Ticket wird eine Geschichte, von der andere etwas haben.' : 'Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.')),
+    h('div', { class: 'neu' }, h('div', { class: 'neu-haupt' },
     h('div', { class: 'panel' },
       chips('Grundlage', GRUNDLAGEN, f.art, (o) => { f.art = o; }),
       notizModus
@@ -630,7 +634,23 @@ function viewNeu() {
     h('div', { class: 'row' },
       notizModus ? h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: () => writePost(null) }, 'Drei Varianten schreiben')
         : h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: askQuestions }, 'Weiter zu den Rückfragen'),
-      h('button', { class: 'btn', type: 'button', onclick: () => go('themen') }, 'Keine Idee? Aktuelle Themen ansehen')));
+      h('button', { class: 'btn', type: 'button', onclick: () => go('themen') }, 'Keine Idee? Aktuelle Themen ansehen'))),
+    neuSeite(notizModus)));
+}
+function neuSeite(notizModus) {
+  const zuletzt = state.drafts.slice(0, 4);
+  return h('aside', { class: 'neu-seite', 'aria-label': 'Hilfe und letzte Entwürfe' },
+    notizModus ? null : h('div', { class: 'card' }, h('h2', null, 'Gute Stichworte'),
+      h('ul', { class: 'tipps' },
+        h('li', null, h('strong', null, 'Was ist passiert?'), ' Ein Projekt, ein Fehler, eine Frage vom Kunden.'),
+        h('li', null, h('strong', null, 'Was war überraschend?'), ' Daran bleiben Leser hängen.'),
+        h('li', null, h('strong', null, 'Wem hilft es?'), ' Zum Beispiel IT-Leitern oder Kollegen im Support.')),
+      h('p', { class: 'dim' }, 'Zahlen und Namen gibst du selbst vor. Das Tool soll keine erfinden.')),
+    zuletzt.length ? h('div', { class: 'card' }, h('h2', null, 'Zuletzt geschrieben'),
+      h('ul', { class: 'zuletzt' }, zuletzt.map((d) => h('li', null,
+        h('button', { type: 'button', onclick: () => { state.result = d; state.v = 0; state.step = 3; render(); } },
+          h('span', null, d.titel || 'Ohne Titel'), h('small', null, String(d.erstellt || '').slice(0, 10).split('-').reverse().join('.')))))),
+      h('button', { class: 'linkknopf', type: 'button', onclick: () => go('entwuerfe') }, 'Alle Entwürfe ansehen')) : null);
 }
 function viewResult() {
   const r = state.result; const v = r.varianten[state.v] || r.varianten[0];
@@ -765,7 +785,7 @@ function lernKarte() {
 }
 function viewEntwuerfe() {
   return h('div', { class: 'col' },
-    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, SERVER ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
+    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, ORT === 'server' ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
     state.drafts.length ? lernKarte() : null,
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
@@ -846,9 +866,9 @@ function findeAntworten() {
 }
 function viewKommentare() {
   const k = state.k; const r = k.ergebnis;
-  return h('div', { class: 'col' },
+  return h('div', { class: 'col breit' },
     h('div', null, h('h1', null, 'Kommentar-Helfer'), h('p', { class: 'lead' }, 'Kopier einen Kommentar unter deinem Post hier hinein. Du bekommst drei Antworten zur Auswahl. Die App liest und schreibt nichts auf LinkedIn.')),
-    h('div', { class: 'panel' },
+    h('div', { class: 'panel zwei' },
       area('k-kommentar', 'Der Kommentar', k.kommentar, 3, (v) => { k.kommentar = v; }, 'z. B. Spannend! Wie habt ihr den Rückweg getestet?'),
       auswahl('k-post', 'Zu welchem Post?', ['', ...state.drafts.slice(0, 30).map((d) => d.id)], k.postId, (v) => { k.postId = v; }, 'Anderer Post, Text unten einfügen', Object.fromEntries(state.drafts.map((d) => [d.id, (d.titel || 'Ohne Titel').slice(0, 70)]))),
       k.postId ? null : area('k-post-text', 'Text deines Posts (freiwillig, macht die Antworten treffender)', k.post, 3, (v) => { k.post = v; })),
@@ -870,7 +890,7 @@ function viewProfil() {
       area('p-wen', 'Für wen?', state.profil.wen, 3, (v) => { state.profil.wen = v; dirty.profil = true; }, 'z. B. mittelständische Firmen ohne grosse IT-Abteilung'),
       area('p-tabu', 'Wörter und Themen, die tabu sind', state.profil.tabu, 3, (v) => { state.profil.tabu = v; dirty.profil = true; }, 'z. B. „disruptiv“, Kundennamen ohne Freigabe'),
       area('p-stil', 'Dein Stil: zwei, drei eigene Texte einfügen', state.stil, 3, (v) => { state.stil = v; dirty.stil = true; }, 'Mails, alte Posts oder Blogtexte von dir')),
-    h('p', { class: 'dim' }, SERVER && store.remote ? 'Die Angaben liegen auf dem Server und gelten auf allen Geräten, die diese App öffnen.' : store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
+    h('p', { class: 'dim' }, ORT === 'onedrive' && store.remote ? 'Die Angaben liegen in deinem OneDrive und gelten nur für dich.' : SERVER && store.remote ? 'Die Angaben liegen auf dem Server und gelten auf allen Geräten, die diese App öffnen.' : store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
@@ -1058,19 +1078,21 @@ function viewEinstellungen() {
   const s = state.schluessel;
   const stand = { app: 'Ein Schlüssel ist hinterlegt.', env: 'Ein Schlüssel aus der Datei .env ist in Gebrauch.' };
   return h('div', { class: 'col' },
-    h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
+    h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, ORT === 'onedrive' ? 'Wie die App für dich schreibt. Die Einstellungen liegen in deinem OneDrive.' : SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
+    h('div', { class: 'zweispaltig' }, h('div', { class: 'spalte' },
     schreibvorgaben(),
     serienUndAnfragen(),
     bildvorlage(),
     statusBlock(),
-    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern')),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern'))),
+    h('div', { class: 'spalte' },
     s ? h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
       h('p', { class: 'small' }, 'Damit Claude Posts schreiben kann, braucht die App einen Anthropic-API-Schlüssel. Die Aufrufe werden über dein Anthropic-Konto abgerechnet.'),
       h('p', { class: 'small' }, stand[s.quelle] || 'Es ist noch kein Schlüssel hinterlegt.'),
       s.aenderbar ? [
         h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
           h('input', { type: 'password', id: 'schluessel', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') saveSchluessel(); } })),
-        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
+        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ORT === 'onedrive' ? ' an. Er wird in deinem OneDrive gespeichert und danach nirgends mehr angezeigt. Die Kosten laufen über dein Anthropic-Konto.' : ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
@@ -1079,15 +1101,15 @@ function viewEinstellungen() {
       h('p', { class: 'small' }, 'Wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet. Mehr Gründlichkeit kostet mehr.'),
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Gründlichkeit' }, L.GRUENDLICHKEIT.map((g) =>
         h('button', { class: 'chip', type: 'button', disabled: !!busy, 'aria-pressed': String(g === state.gruendlichkeit), onclick: () => saveGruendlichkeit(g) }, g + (g === L.GRUENDLICHKEIT[0] ? ' (Standard)' : '')))),
-      h('p', { class: 'dim' }, 'Gilt für alle Geräte. Rückfragen und Themensuche sind davon nicht betroffen.')) : null,
+      h('p', { class: 'dim' }, (ORT === 'onedrive' ? 'Gilt nur für dich.' : 'Gilt für alle Geräte.') + ' Rückfragen und Themensuche sind davon nicht betroffen.')) : null,
     SERVER ? kostenKarte() : null,
-    SERVER ? pinKarte() : null,
+    SERVER && SERVER.pin ? pinKarte() : null,
     sicherungKarte(),
-    SERVER ? versionBlock() : null);
+    SERVER && SERVER.version ? versionBlock() : null)));
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
-  $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
+  $storage.textContent = L.speicherHinweis(store.remote ? ORT || 'claude' : 'browser');
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
   redrawBild(); redrawFolien(); zeichneMuster();
@@ -1109,8 +1131,12 @@ function start(saved) {
   render();
   initStore();
   if (SERVER) {
-    ladeEinstellungen(); ladeVersion(); ladeVerbrauch(); addEventListener('focus', frischeAuf);
-    SERVER.pin.status().then((p) => { state.pin = p; state.gesperrt = !p.angemeldet; render(); }, () => {});
+    // Die SharePoint-App kennt weder Version, Verbrauch noch PIN. Im OneDrive kostet jedes Auffrischen viele Anfragen, darum dort nicht bei jedem Fokuswechsel.
+    ladeEinstellungen();
+    if (SERVER.version) ladeVersion();
+    if (SERVER.verbrauch) ladeVerbrauch();
+    if (ORT !== 'onedrive') addEventListener('focus', frischeAuf);
+    if (SERVER.pin) SERVER.pin.status().then((p) => { state.pin = p; state.gesperrt = !p.angemeldet; render(); }, () => {});
   }
 }
 const hot = window.claude && window.claude.hot;

@@ -233,6 +233,21 @@ test('Gründlichkeit: Standard ist Hoch, Unbekanntes fällt darauf zurück', () 
   for (const x of [undefined, null, '', 'hoch', 'constructor', 5]) assert.equal(L.modelTierFuer(x), 'complex', String(x));
 });
 
+test('speicherHinweis sagt, wo Profil und Entwürfe liegen', () => {
+  assert.equal(L.speicherHinweis('onedrive'), 'Schlüssel, Profil und Entwürfe liegen in deinem OneDrive. Nur du siehst sie.');
+  assert.equal(L.speicherHinweis('server'), 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.');
+  assert.equal(L.speicherHinweis('claude'), 'Profil und Entwürfe werden in Claude gespeichert.');
+  assert.equal(L.speicherHinweis('browser'), 'Profil und Entwürfe werden in diesem Browser gespeichert.');
+  assert.equal(L.speicherHinweis('unbekannt'), L.speicherHinweis('browser'));
+});
+
+test('ablageFehler nennt OneDrive oder den Server und reicht die Freigabe-Meldung durch', () => {
+  assert.equal(L.ablageFehler('server', null, 'Der Entwurf ist noch nicht gelöscht.'), 'Der Server ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.');
+  assert.equal(L.ablageFehler('onedrive', { code: 'keine_verbindung' }, 'Der Entwurf ist noch nicht gelöscht.'), 'OneDrive ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.');
+  const freigabe = { code: 'keine_freigabe', message: 'Die Verwaltung muss … bestätigen.' };
+  assert.equal(L.ablageFehler('onedrive', freigabe, 'egal'), 'Die Verwaltung muss … bestätigen.');
+});
+
 // ---------- Sprache, Anrede, Wörter ----------
 test('Sprache und Anrede stehen im Auftrag, Vorgabe ist Deutsch in der Du-Form', () => {
   const mk = (einstellungen) => L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [], einstellungen });

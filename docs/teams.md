@@ -1,0 +1,50 @@
+# Als App in Microsoft Teams (SharePoint-App)
+
+Der LinkedIn Post Generator läuft als SharePoint-App (SharePoint Framework) und lässt sich als persönliche App in der linken Leiste von Teams anheften. Es braucht keinen eigenen Server und keinen laufenden Rechner. Der Quelltext liegt in `spfx/`.
+
+## Wie es funktioniert
+
+- **Oberfläche:** dieselbe wie im Prototyp und in der Docker-Version (`prototype/`), beim Bauen in das Paket kopiert.
+- **Claude:** wird direkt aus Teams mit dem **eigenen Anthropic-Schlüssel der Person** aufgerufen. Die Kosten laufen über ihr Anthropic-Konto.
+- **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit und Entwürfe liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Sie bleiben bei jedem Update erhalten.
+- **Rechte:** Die App fragt nur `Files.ReadWrite.AppFolder` an, also Zugriff auf einen App-Ordner, nicht auf die übrigen Dateien. Achtung: Alle SharePoint-Apps (SPFx) eines Mandanten teilen sich diesen App-Ordner und die Berechtigung. Eine andere SPFx-App im selben Mandanten könnte die Dateien darin also auch lesen.
+
+## Paket bauen
+
+```bash
+cd spfx
+npm ci
+npm test
+npm run build
+```
+
+Das Paket liegt danach in `spfx/sharepoint/solution/linkedin-post-generator.sppkg`. Bei jedem Push auf `main` baut GitHub es auch selbst (Aktion «SharePoint-App», Artefakt `linkedin-post-generator-sppkg`).
+
+## Nur für eine Person bereitstellen und anheften
+
+Mit einem Konto, das SharePoint und Teams verwalten darf:
+
+1. **SharePoint Admin Center → Mehr Features → Apps → Öffnen → Hochladen:** das `.sppkg` wählen. Im Dialog **nicht** für alle Websites aktivieren, nur bereitstellen.
+2. **SharePoint Admin Center → Erweitert → API-Zugriff:** die Anfrage «Microsoft Graph, Files.ReadWrite.AppFolder» genehmigen.
+3. **Teams-Paket bauen:** Die automatische Übergabe an Teams («Mit Teams synchronisieren») scheitert, weil SharePoint Platzhalter wie `*.sharepoint.com` ins Teams-Manifest schreibt, die Teams ablehnt. Deshalb `spfx/teams-paket/manifest.json` nehmen, `{{SHAREPOINT}}` durch die eigene Adresse ersetzen (z. B. `firma.sharepoint.com`) und zusammen mit `color.png` und `outline.png` (aus `spfx/teams/`, umbenannt) als ZIP packen. Die `version` im Manifest bei jedem Update erhöhen.
+4. **[Teams Admin Center](https://admin.teams.microsoft.com) → Teams-Apps → Apps verwalten → Hochladen:** das ZIP wählen. Danach in der App unter **Benutzer und Gruppen → Verfügbarkeit → Zugriff verwalten** «Verfügbar für» und «Installieren für» auf die gewünschte Person setzen.
+5. **Teams-Apps → Einrichtungsrichtlinien → Hinzufügen:** eine neue Richtlinie, zum Beispiel «LinkedIn Post nur Guy». Unter **Angeheftete Apps** dieselben Apps wie in der globalen Richtlinie aufnehmen und den LinkedIn Post Generator an die gewünschte Stelle schieben, etwa als 8. direkt nach «Meet». Speichern und unter **Benutzer verwalten** nur dieser Person zuweisen.
+
+Teams übernimmt die Richtlinie nach einigen Stunden, spätestens nach 24 Stunden. Abmelden und neu anmelden kann es beschleunigen.
+
+## Update
+
+Neues `.sppkg` im App-Katalog hochladen und die bestehende Version ersetzen. Die Daten im OneDrive bleiben unberührt.
+
+## Erster Start
+
+Unter **Einstellungen** den eigenen Anthropic-API-Schlüssel eintragen ([Anthropic Console](https://platform.claude.com)). Die App prüft ihn und speichert ihn im eigenen OneDrive. Er wird danach nirgends mehr angezeigt.
+
+## Datenschutz und Nutzung
+
+Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespeicherte liegt im OneDrive der Person. Der Schlüssel liegt dort unverschlüsselt: Die Person selbst, Administratoren mit Zugriff auf ihr OneDrive und andere SPFx-Apps im selben Mandanten mit derselben Berechtigung können ihn lesen. Installiert deshalb nur SPFx-Apps, denen ihr vertraut. Die App erfindet keine Zahlen, Kunden, Namen oder Zitate.
+
+## Geprüft
+
+- 18.12.2026, Mandant flexunite: SharePoint Online erzwingt nur `script-src`, nicht `connect-src`. Der direkte Aufruf an `api.anthropic.com` mit dem Kopf `anthropic-dangerous-direct-browser-access` geht durch (CORS erlaubt), Google Fonts laden. Die Berechtigung `Files.ReadWrite.AppFolder` ist genehmigt.
+- «Mit Teams synchronisieren» meldet Fehler 400, das Teams Admin Center nennt den Grund: Platzhalter in `validDomains` sind verboten. Mit festen Adressen (siehe Schritt 3) klappt das Hochladen.

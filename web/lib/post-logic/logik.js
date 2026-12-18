@@ -557,6 +557,21 @@ export function wrapText(text, maxWidth, measure) {
   return lines;
 }
 
+// Wo die App Profil und Entwürfe ablegt, je nach Laufzeit: in Claude, auf dem eigenen Server, im OneDrive oder im Browser
+const SPEICHER_HINWEIS = {
+  onedrive: 'Schlüssel, Profil und Entwürfe liegen in deinem OneDrive. Nur du siehst sie.',
+  server: 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.',
+  claude: 'Profil und Entwürfe werden in Claude gespeichert.',
+  browser: 'Profil und Entwürfe werden in diesem Browser gespeichert.',
+};
+export function speicherHinweis(ort) { return SPEICHER_HINWEIS[ort] || SPEICHER_HINWEIS.browser; }
+
+// Meldung, wenn die Ablage (Server oder OneDrive) nicht mitmacht. Fehlt die Freigabe, zählt deren eigene Erklärung.
+export function ablageFehler(ort, fehler, rest) {
+  if (fehler && fehler.code === 'keine_freigabe' && fehler.message) return fehler.message;
+  return (ort === 'onedrive' ? 'OneDrive ist' : 'Der Server ist') + ' nicht erreichbar. ' + rest;
+}
+
 // ---------- Bildvorlage ----------
 // Helle Schrift auf dunklem Grund, dunkle auf hellem. Gemessen an der wahrgenommenen Helligkeit.
 export function schriftfarbeAuf(hex) {
