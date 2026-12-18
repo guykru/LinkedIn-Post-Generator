@@ -42,3 +42,26 @@ export async function mitFortsetzung(rufe: (messages: Nachrichten, container?: s
   }
   throw new KiAbbruch('suche_zu_lang');
 }
+
+/** Tokens und Websuchen eines Aufrufs, über alle Fortsetzungen summiert. */
+export interface Verbrauch { eingabe: number; ausgabe: number; suchen: number }
+
+/** Was die Schnittstelle als Verbrauch meldet. Fehlende Werte zählen als null. */
+export interface Nutzung {
+  input_tokens?: number | null; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null;
+  output_tokens?: number | null; server_tool_use?: { web_search_requests?: number | null } | null;
+}
+
+export const leererVerbrauch = (): Verbrauch => ({ eingabe: 0, ausgabe: 0, suchen: 0 });
+export const hatVerbraucht = (v: Verbrauch): boolean => v.eingabe + v.ausgabe + v.suchen > 0;
+
+/**
+ * Zählt die Nutzung einer Antwort zum Verbrauch dazu. Die Schnittstelle meldet output_tokens erst am Ende vollständig:
+ * Bei einem Abbruch zählt darum das Grössere aus der Meldung und einer Schätzung aus den schon gestreamten Zeichen
+ * (rund 4 Zeichen je Token).
+ */
+export function bucheVerbrauch(v: Verbrauch, u: Nutzung | null | undefined, geschriebeneZeichen = 0): void {
+  v.eingabe += (u?.input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0);
+  v.ausgabe += Math.max(u?.output_tokens ?? 0, Math.ceil(geschriebeneZeichen / 4));
+  v.suchen += u?.server_tool_use?.web_search_requests ?? 0;
+}

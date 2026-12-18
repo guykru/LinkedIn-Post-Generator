@@ -116,16 +116,16 @@ test('die Übersicht mit Adressen sehen nur Verwalter, und nur für die eigene F
 test('Themen gehören zur Firma: speichern nur über die Funktion, die andere Firma sieht sie nicht', async () => {
   const woche = `date_trunc('week', (now() at time zone 'Europe/Zurich'))::date`;
   await expect(als(db, a2, () => db.query(`insert into themen (firma_id, branche, woche, themen) values ($1, 'IT', ${woche}, '[]')`, [firmaA]))).rejects.toThrow();
-  await als(db, a2, () => db.query(`select themen_speichern('IT', ${woche}, '', '[{"titel":"x"}]'::jsonb, false, 's')`));
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${woche}, '', '[{"titel":"x"}]'::jsonb, false, 's', 'schloss-des-servers-0123456789')`));
   const eigene = await als(db, a1, () => db.query(`select themen from themen where branche = 'IT'`));
   expect(eigene.rows).toEqual([{ themen: [{ titel: 'x' }] }]);
   const fremd = await als(db, b1, () => db.query(`select * from themen`));
   expect(fremd.rows).toEqual([]);
 });
 
-test('mein_stand nennt eigene Posts im laufenden Monat, Limit und Endung des Schlüssels', async () => {
+test('mein_stand nennt eigene Posts im laufenden Monat, Limit, Endung des Schlüssels und Hilfsaufrufe heute', async () => {
   const r = await als(db, a2, () => db.query(`select * from mein_stand()`));
-  expect(r.rows).toEqual([{ posts: 2, limit_pro_person: 3, endung: 'abcd' }]);
+  expect(r.rows).toEqual([{ posts: 2, limit_pro_person: 3, endung: 'abcd', hilfen_heute: 0, hilfen_pro_tag: 40 }]);
   const b = await als(db, b1, () => db.query(`select * from mein_stand()`));
-  expect(b.rows).toEqual([{ posts: 0, limit_pro_person: 30, endung: null }]);
+  expect(b.rows).toEqual([{ posts: 0, limit_pro_person: 30, endung: null, hilfen_heute: 0, hilfen_pro_tag: 40 }]);
 });

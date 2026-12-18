@@ -1,9 +1,12 @@
 import type { Einstellungen, Ergebnis, Profil, Thema, Variante } from '@/lib/post-logic';
+import type { Verbrauch } from './antwort';
+
+export type { Verbrauch };
 
 export type Rolle = 'verwalter' | 'mitglied';
 export type Fehlercode =
   | 'nicht_angemeldet' | 'keine_firma' | 'verboten' | 'eingabe' | 'nicht_gefunden' | 'ueberarbeitungen_aufgebraucht'
-  | 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'limit' | 'tageslimit' | 'zu_lang' | 'abgelehnt' | 'antwort_unlesbar' | 'unbekannt';
+  | 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'budget' | 'limit' | 'tageslimit' | 'zu_lang' | 'abgelehnt' | 'antwort_unlesbar' | 'unbekannt';
 
 export interface Fehlerkoerper { fehler: Fehlercode; meldung: string; link?: string }
 export interface Antwort { status: number; body?: unknown; strom?: AsyncIterable<string> }
@@ -35,22 +38,39 @@ export interface Daten {
   lernstoff(): Promise<Lernstoff[]>;
   /** Zählt eine Überarbeitung. false, wenn der Entwurf fehlt oder schon fünf Mal überarbeitet wurde. */
   ueberarbeitungZaehlen(id: string): Promise<boolean>;
-  entwurfAktualisieren(id: string, varianten: Variante[]): Promise<void>;
+  /**
+   * Ändert nur die genannten Felder einer Variante (und entfernt die genannten). So überschreiben sich zwei
+   * gleichzeitige Änderungen am selben Entwurf nicht.
+   */
+  varianteAendern(id: string, nr: number, setzen: Partial<Variante>, entfernen?: (keyof Variante)[]): Promise<void>;
   /** Gespeicherte Themen der eigenen Firma für Branche, Woche und Suchgebiet ('' = alle Gebiete). */
   themenLaden(branche: string, woche: string, fokus: string): Promise<{ themen: unknown; ohne_suche: boolean; signatur?: string | null } | null>;
-  themenSpeichern(branche: string, woche: string, fokus: string, themen: Thema[], ohneSuche: boolean, signatur: string): Promise<void>;
+  /** Schreibt die Liste. Die Datenbank verlangt das Schloss des Servers, ohne es wird nichts ersetzt. */
+  themenSpeichern(branche: string, woche: string, fokus: string, themen: Thema[], ohneSuche: boolean, signatur: string, schloss: string): Promise<void>;
+  /** Ist das Monatsbudget der Firma für die KI erreicht? */
+  budget(firmaId: string): Promise<{ erreicht: boolean; budget: number }>;
+  /** Bucht die geschätzten Kosten eines Aufrufs an die KI auf Firma und Person. */
+  kostenBuchen(firmaId: string, verbrauch: Verbrauch, usd: number): Promise<void>;
   /** Zählt einen Hilfsaufruf gegen das Tageslimit der Person. */
   hilfeBuchen(firmaId: string): Promise<{ erlaubt: boolean; limit: number }>;
   /** Gibt eine gezählte Überarbeitung wieder frei, wenn kein neuer Text gespeichert wurde. */
   ueberarbeitungZuruecknehmen(id: string): Promise<void>;
-  schluesselSetzen(chiffre: string, endung: string): Promise<void>;
+  schluesselSetzen(chiffre: string, endung: string, themenSchloss: string): Promise<void>;
   schluesselEntfernen(): Promise<void>;
   limitSetzen(limit: number): Promise<void>;
+  kostenrahmenSetzen(budgetUsd: number, hilfenProTag: number): Promise<void>;
 }
 
+/** Wie gründlich Claude nachdenkt. Das Denken zählt zu den Ausgabe-Tokens und damit zu maxTokens. */
+export type Stufe = 'low' | 'medium';
+
+/**
+ * Zugang zur KI. verbrauch wird laufend ergänzt, auch wenn der Aufruf scheitert oder der Strom abbricht:
+ * Auch dann hat er bei Anthropic schon gekostet.
+ */
 export interface Ki {
-  text(a: { prompt: string; maxTokens: number; websuche?: boolean }): Promise<string>;
-  strom(a: { prompt: string; maxTokens: number }): AsyncIterable<string>;
+  text(a: { prompt: string; maxTokens: number; stufe: Stufe; websuche?: boolean; verbrauch: Verbrauch }): Promise<string>;
+  strom(a: { prompt: string; maxTokens: number; stufe: Stufe; verbrauch: Verbrauch }): AsyncIterable<string>;
   /** Kleinster Aufruf, der zeigt, ob der Schlüssel gilt. Wirft sonst. */
   pruefen(): Promise<void>;
 }

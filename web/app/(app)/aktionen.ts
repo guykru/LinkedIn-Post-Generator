@@ -31,14 +31,16 @@ export async function entwurfLoeschen(daten: FormData) {
   revalidatePath('/entwuerfe');
 }
 
+/** Ändert nur die genannten Felder einer Variante. So überschreiben sich zwei Fenster mit demselben Entwurf nicht. */
+async function varianteAendern(id: string, nr: number, setzen: Partial<Variante>): Promise<boolean> {
+  const db = await supabaseAufServer();
+  const { data, error } = await db.rpc('variante_aendern', { p_entwurf: id, p_nr: nr, p_setzen: setzen });
+  return !error && data === true;
+}
+
 export async function bildzeileSpeichern(id: string, nr: number, zeile: string): Promise<void> {
   if (!UUID.test(id) || ![0, 1, 2].includes(nr)) return;
-  const db = await supabaseAufServer();
-  const { data } = await db.from('entwuerfe').select('varianten').eq('id', id).maybeSingle();
-  const varianten = data?.varianten as Variante[] | undefined;
-  if (!Array.isArray(varianten) || !varianten[nr]) return;
-  varianten[nr] = { ...varianten[nr], bildzeile: ohneEszett(String(zeile)).slice(0, BILDZEILE_MAX) };
-  await db.from('entwuerfe').update({ varianten }).eq('id', id);
+  await varianteAendern(id, nr, { bildzeile: ohneEszett(String(zeile)).slice(0, BILDZEILE_MAX) });
 }
 
 export async function profilSpeichern(_vorher: Meldung, daten: FormData): Promise<Meldung> {
@@ -136,9 +138,7 @@ export async function hookUebernehmen(id: string, nr: number, vorschlag: string)
   const v = varianten?.[nr];
   if (!varianten || !v || !v.hook?.vorschlaege.some((x) => x.text === vorschlag)) return null;
   const neu: Variante = { ...v, hook: nachHookWechsel(v.hook, vorschlag, hookVon(v.text)), text: mitNeuemHook(v.text, vorschlag) };
-  varianten[nr] = neu;
-  await db.from('entwuerfe').update({ varianten }).eq('id', id);
-  return neu;
+  return (await varianteAendern(id, nr, { hook: neu.hook, text: neu.text })) ? neu : null;
 }
 
 /** Speichert von Hand angepasste Folien. */
@@ -149,6 +149,5 @@ export async function folienSpeichern(id: string, nr: number, folien: Folie[]): 
   const { data } = await db.from('entwuerfe').select('varianten').eq('id', id).maybeSingle();
   const varianten = data?.varianten as Variante[] | undefined;
   if (!varianten?.[nr]?.folien) return;
-  varianten[nr] = { ...varianten[nr], folien: sauber };
-  await db.from('entwuerfe').update({ varianten }).eq('id', id);
+  await varianteAendern(id, nr, { folien: sauber });
 }

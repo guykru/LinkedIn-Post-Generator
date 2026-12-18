@@ -7,15 +7,23 @@ import {
 } from '@/lib/post-logic';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
-import { KiAbbruch } from './antwort';
+import { KiAbbruch, hatVerbraucht, leererVerbrauch } from './antwort';
+import { kostenUsd } from './model';
 import { naechsterMonatsbeginn } from './verbrauch-datum';
-import type { Antwort, Fehlercode, GespeicherterEntwurf, Ki, Rolle, Umfeld } from './typen';
+import type { Antwort, Fehlercode, GespeicherterEntwurf, Ki, Rolle, Stufe, Umfeld, Verbrauch } from './typen';
 
 export const MAX_UEBERARBEITUNGEN = 5;
 
+/**
+ * Denkstufe und Obergrenze der Antwort. Claude Fable 5.2 denkt immer mit, und das Denken zählt zu den Ausgabe-Tokens:
+ * Die Grenzen sind darum grosszügig, damit keine Antwort mitten im Text abbricht. Bezahlt wird nur, was anfällt.
+ */
+export const HILFSAUFRUF: { stufe: Stufe; maxTokens: number } = { stufe: 'low', maxTokens: 16000 };
+export const POSTAUFRUF: { stufe: Stufe; maxTokens: number } = { stufe: 'medium', maxTokens: 32000 };
+
 const STATUS: Record<Fehlercode, number> = {
   nicht_angemeldet: 401, keine_firma: 403, verboten: 403, eingabe: 400, nicht_gefunden: 404, ueberarbeitungen_aufgebraucht: 400,
-  kein_schluessel: 400, schluessel_ungueltig: 401, monatslimit: 402, limit: 429, tageslimit: 429, antwort_unlesbar: 502, zu_lang: 502, abgelehnt: 422, unbekannt: 500,
+  kein_schluessel: 400, schluessel_ungueltig: 401, monatslimit: 402, budget: 402, limit: 429, tageslimit: 429, antwort_unlesbar: 502, zu_lang: 502, abgelehnt: 422, unbekannt: 500,
 };
 
 function fehler(code: Fehlercode, meldung: string, link?: string): Antwort {
@@ -48,17 +56,55 @@ function kiFehler(e: unknown, rolle: Rolle): Antwort {
 
 const UNLESBAR = () => fehler('antwort_unlesbar', 'Versuche es noch einmal.');
 
-/**
- * Bucht einen Hilfsaufruf (Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare, Überarbeiten) gegen das
- * Tageslimit der Person. Liefert eine Fehlerantwort, wenn es erreicht ist, sonst null.
- */
-async function hilfeBuchen(u: Umfeld, firmaId: string): Promise<Antwort | null> {
-  const h = await u.daten.hilfeBuchen(firmaId);
-  if (h.erlaubt) return null;
-  return fehler('tageslimit', `Du hast heute schon ${h.limit} Mal Hilfe von der KI geholt (Rückfragen, Themen, Hook-Check, Karussell, Kommentare, Überarbeiten). Morgen geht es weiter. Posts schreiben geht weiterhin, solange dein Monatslimit reicht.`);
+type Bereit = { ok: true; firmaId: string; rolle: Rolle; ki: Ki } | { ok: false; antwort: Antwort };
+type Vorbereitet = Extract<Bereit, { ok: true }>;
+
+const usd = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
+
+/** Vor jedem Aufruf an die KI: Ist das Monatsbudget der Firma aufgebraucht, wird nichts mehr gerufen. */
+async function budgetSperre(u: Umfeld, b: Vorbereitet): Promise<Antwort | null> {
+  const s = await u.daten.budget(b.firmaId);
+  if (!s.erreicht) return null;
+  const anfang = `Das Monatsbudget eurer Firma für die KI von ${usd(s.budget)} USD ist aufgebraucht. Ab dem ${naechsterMonatsbeginn(u.heute)} geht es weiter`;
+  if (b.rolle === 'verwalter') return fehler('budget', `${anfang}. Du kannst das Budget in den Einstellungen erhöhen.`, '/einstellungen');
+  return fehler('budget', `${anfang}, oder euer Verwalter erhöht das Budget in den Einstellungen.`);
 }
 
-type Bereit = { ok: true; firmaId: string; rolle: Rolle; ki: Ki } | { ok: false; antwort: Antwort };
+/**
+ * Bucht einen Hilfsaufruf (Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare, Überarbeiten) gegen das
+ * Tageslimit der Person, nachdem das Budget der Firma geprüft ist. Liefert eine Fehlerantwort oder null.
+ */
+async function hilfeBuchen(u: Umfeld, b: Vorbereitet): Promise<Antwort | null> {
+  const gesperrt = await budgetSperre(u, b);
+  if (gesperrt) return gesperrt;
+  const h = await u.daten.hilfeBuchen(b.firmaId);
+  if (h.erlaubt) return null;
+  return fehler('tageslimit', `Du hast heute schon ${h.limit} Mal Hilfe von der KI geholt (Rückfragen, Themen, Hook-Check, Karussell, Kommentare, Überarbeiten). Morgen geht es weiter. Posts schreiben geht weiterhin, solange dein Monatslimit reicht. Das Tageslimit legt euer Verwalter fest.`);
+}
+
+/** Bucht die geschätzten Kosten eines Aufrufs. Scheitert das Buchen, kommt die Antwort trotzdem an. */
+async function kostenBuchen(u: Umfeld, firmaId: string, v: Verbrauch): Promise<void> {
+  if (!hatVerbraucht(v)) return;
+  try {
+    await u.daten.kostenBuchen(firmaId, v, kostenUsd(v));
+  } catch {
+    console.error('Kosten konnten nicht gebucht werden');
+  }
+}
+
+type Ruf = { ok: true; text: string } | { ok: false; antwort: Antwort; verbraucht: boolean };
+
+/** Ruft die KI und bucht danach die Kosten, auch wenn der Aufruf scheitert: Auch dann hat er schon gekostet. */
+async function kiText(u: Umfeld, b: Vorbereitet, prompt: string, art: { stufe: Stufe; maxTokens: number }, websuche = false): Promise<Ruf> {
+  const verbrauch = leererVerbrauch();
+  try {
+    return { ok: true, text: await b.ki.text({ prompt, ...art, ...(websuche ? { websuche } : {}), verbrauch }) };
+  } catch (e) {
+    return { ok: false, antwort: kiFehler(e, b.rolle), verbraucht: hatVerbraucht(verbrauch) };
+  } finally {
+    await kostenBuchen(u, b.firmaId, verbrauch);
+  }
+}
 
 async function vorbereiten(u: Umfeld): Promise<Bereit> {
   if (!(await u.daten.user())) return { ok: false, antwort: fehler('nicht_angemeldet', 'Melde dich an.') };
@@ -100,16 +146,12 @@ export async function fragen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const stichworte = text(roh.stichworte);
   if (!g || !stichworte) return fehler('eingabe', 'Gib ein paar Stichworte ein und wähle Ton und Branche.');
   const { profil } = await u.daten.profil(b.firmaId);
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  let antwort: string;
+  const r = await kiText(u, b, buildQuestionsPrompt({ stichworte, ton: g.ton, branche: g.branche, profil }), HILFSAUFRUF);
+  if (!r.ok) return r.antwort;
   try {
-    antwort = await b.ki.text({ prompt: buildQuestionsPrompt({ stichworte, ton: g.ton, branche: g.branche, profil }), maxTokens: 2000 });
-  } catch (e) {
-    return kiFehler(e, b.rolle);
-  }
-  try {
-    return { status: 200, body: { fragen: ohneEszett(parseQuestions(extractJson(antwort))) } };
+    return { status: 200, body: { fragen: ohneEszett(parseQuestions(extractJson(r.text))) } };
   } catch {
     return UNLESBAR();
   }
@@ -143,23 +185,21 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const serie = serienName ? { name: serienName, nr: naechsteFolge(lernstoff, serienName) } : null;
   const beispiele = besteBeispiele(lernstoff, 2);
 
+  const gesperrt = await budgetSperre(u, b);
+  if (gesperrt) return gesperrt;
   const buchung = await u.daten.buchen(b.firmaId);
   if (!buchung.erlaubt || !buchung.buchung) {
     return fehler('monatslimit', `Du hast dein Monatslimit von ${buchung.limit} Posts erreicht. Ab dem ${naechsterMonatsbeginn(u.heute)} geht es weiter. Deine Entwürfe bleiben nutzbar.`);
   }
-  let antwort: string;
-  try {
-    antwort = await b.ki.text({
-      prompt: buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen,
-        notiz: stichworte ? '' : notiz, serie, beispiele, ziel: anfragen ? 'Anfragen gewinnen' : 'Sichtbarkeit', angebot }),
-      maxTokens: 16000,
-    });
-  } catch (e) {
-    await u.daten.zuruecknehmen(buchung.buchung);
-    return kiFehler(e, b.rolle);
+  const r = await kiText(u, b, buildPostPrompt({ stichworte, ton: g.ton, laenge: g.laenge, branche: g.branche, profil, stil, antworten, thema, meinung: text(roh.meinung), einstellungen,
+    notiz: stichworte ? '' : notiz, serie, beispiele, ziel: anfragen ? 'Anfragen gewinnen' : 'Sichtbarkeit', angebot }), POSTAUFRUF);
+  if (!r.ok) {
+    // Zurückgenommen wird nur ein Aufruf, der nichts gekostet hat, etwa weil der Schlüssel abgewiesen wurde
+    if (!r.verbraucht) await u.daten.zuruecknehmen(buchung.buchung);
+    return r.antwort;
   }
   try {
-    const gelesen = ohneEszett(parseVariants(extractJson(antwort)));
+    const gelesen = ohneEszett(parseVariants(extractJson(r.text)));
     // Schlusszeile und feste Hashtags setzt die App selbst, darauf ist bei der KI kein Verlass
     const varianten = gelesen.varianten.map((v) => ({ ...v, text: abschluss(v.text, einstellungen) }));
     const pruefen = gelesen.pruefen;
@@ -172,7 +212,7 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
     const id = await u.daten.entwurfSpeichern(entwurf, buchung.buchung);
     return { status: 200, body: { id, varianten, pruefen, serie: entwurf.serie, angebot: entwurf.angebot, ausNotiz: entwurf.ausNotiz } };
   } catch {
-    await u.daten.zuruecknehmen(buchung.buchung);
+    // Die Antwort hat schon gekostet: Die Buchung bleibt
     return UNLESBAR();
   }
 }
@@ -189,6 +229,13 @@ export function wochenbeginn(heute: Date): string {
 /** Unterschrift des Servers unter einer Themenliste. Wer direkt in die Datenbank schreibt, kann sie nicht erzeugen. */
 function themenSignatur(secret: string, firmaId: string, branche: string, woche: string, fokus: string, themen: unknown): string {
   return createHmac('sha256', secret).update(JSON.stringify(['themen', firmaId, branche, woche, fokus, themen])).digest('base64url');
+}
+/**
+ * Schloss für die Themenliste der Firma. Nur der Server kann es aus seinem Geheimnis ableiten, die Datenbank kennt
+ * nur den Hash. Ohne Schloss kann niemand die gespeicherte Liste ersetzen.
+ */
+function themenSchloss(secret: string, firmaId: string): string {
+  return createHmac('sha256', secret).update(JSON.stringify(['themen-schloss', firmaId])).digest('base64url');
 }
 function signaturGilt(erwartet: string, gegeben: unknown): boolean {
   if (typeof gegeben !== 'string') return false;
@@ -210,21 +257,22 @@ export async function themen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
       return { status: 200, body: { themen: ohneEszett(parseTopics({ themen: da.themen })), stand: woche, ohneSuche: da.ohne_suche, fokus } };
     } catch { /* gespeicherte Liste unbrauchbar: neu suchen */ }
   }
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  let antwort: string;
+  const r = await kiText(u, b, buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), HILFSAUFRUF, true);
+  if (!r.ok) return r.antwort;
+  let liste: Thema[];
   try {
-    antwort = await b.ki.text({ prompt: buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), maxTokens: 8000, websuche: true });
-  } catch (e) {
-    return kiFehler(e, b.rolle);
-  }
-  try {
-    const liste = ohneEszett(parseTopics(extractJson(antwort)));
-    await u.daten.themenSpeichern(branche, woche, fokus, liste, false, themenSignatur(u.secret, b.firmaId, branche, woche, fokus, liste));
-    return { status: 200, body: { themen: liste, stand: woche, ohneSuche: false, fokus } };
+    liste = ohneEszett(parseTopics(extractJson(r.text)));
   } catch {
     return UNLESBAR();
   }
+  try {
+    await u.daten.themenSpeichern(branche, woche, fokus, liste, false, themenSignatur(u.secret, b.firmaId, branche, woche, fokus, liste), themenSchloss(u.secret, b.firmaId));
+  } catch {
+    // Nicht gespeichert, etwa weil das Schloss nicht passt: Die gefundene Liste kommt trotzdem an
+  }
+  return { status: 200, body: { themen: liste, stand: woche, ohneSuche: false, fokus } };
 }
 
 /** Ersetzt ß in einem Strom. Jedes Zeichen wird für sich ersetzt, darum kann an Stückgrenzen nichts durchrutschen. */
@@ -252,7 +300,7 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
   // Erst zählen, dann die KI rufen: so umgeht keine gleichzeitige Anfrage die Grenze.
   // Kommt kein vollständiger Text zurück, wird die Überarbeitung wieder freigegeben.
@@ -260,28 +308,25 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
   const freigeben = () => u.daten.ueberarbeitungZuruecknehmen(entwurf.id);
-  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), maxTokens: 4000 })[Symbol.asyncIterator]();
+  const firmaId = b.firmaId;
+  const verbrauch = leererVerbrauch();
+  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), ...HILFSAUFRUF, verbrauch })[Symbol.asyncIterator]();
   // Das erste Stück abwarten: Fehler wie ein ungültiger Schlüssel kommen so noch als saubere Fehlerantwort an.
   let erstes: IteratorResult<string>;
   try {
     erstes = await quelle.next();
   } catch (e) {
     await freigeben();
+    await kostenBuchen(u, b.firmaId, verbrauch);
     return kiFehler(e, b.rolle);
   }
-  if (erstes.done) { await freigeben(); return UNLESBAR(); }
+  if (erstes.done) { await freigeben(); await kostenBuchen(u, b.firmaId, verbrauch); return UNLESBAR(); }
   const rest: AsyncIterable<string> = { [Symbol.asyncIterator]: () => quelle };
   let gespeichert = false;
   const innen = stromOhneEszett(rest, erstes.value, async (ganz) => {
     if (!ganz.trim()) return;
-    const neu = abschluss(ganz.trim(), einstellungen);
     // Hook-Note und Folien gehören zum alten Text und fallen weg, wie im Prototyp
-    const varianten = entwurf.varianten.map((v, i) => {
-      if (i !== nr) return v;
-      const { hook: _hook, folien: _folien, ...rest } = v;
-      return { ...rest, text: neu };
-    });
-    await u.daten.entwurfAktualisieren(entwurf.id, varianten);
+    await u.daten.varianteAendern(entwurf.id, nr, { text: abschluss(ganz.trim(), einstellungen) }, ['hook', 'folien']);
     gespeichert = true;
   });
   async function* strom(): AsyncIterable<string> {
@@ -289,6 +334,10 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
       yield* innen;
     } finally {
       if (!gespeichert) await freigeben();
+      // Bricht der Browser ab, bevor der Strom zu Ende ist, auch den Aufruf an die KI beenden
+      try { await quelle.return?.(); } catch { /* schon beendet */ }
+      // Auch ein abgebrochener Strom hat bis dahin gekostet
+      await kostenBuchen(u, firmaId, verbrauch);
     }
   }
   return { status: 200, strom: strom() };
@@ -309,7 +358,7 @@ export async function schluesselSetzen(u: Umfeld, eingabe: unknown): Promise<Ant
     return a;
   }
   const endung = schluessel.slice(-4);
-  await u.daten.schluesselSetzen(verschluesseln(schluessel, u.secret, firmaId), endung);
+  await u.daten.schluesselSetzen(verschluesseln(schluessel, u.secret, firmaId), endung, themenSchloss(u.secret, firmaId));
   return { status: 200, body: { endung } };
 }
 
@@ -329,7 +378,20 @@ export async function limitSetzen(u: Umfeld, eingabe: unknown): Promise<Antwort>
   return { status: 200, body: { limitProPerson: n } };
 }
 
-type Gewaehlt = { ok: true; b: Extract<Bereit, { ok: true }>; entwurf: GespeicherterEntwurf; nr: number } | { ok: false; antwort: Antwort };
+/** Monatsbudget der Firma in USD und Tageslimit der Hilfsaufrufe pro Person. Nur Verwalter. */
+export async function kostenrahmenSetzen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const nein = await verwalter(u);
+  if (nein) return nein;
+  const roh = objekt(eingabe);
+  const budget = roh.budgetUsd, hilfen = roh.hilfenProTag;
+  if (typeof budget !== 'number' || !Number.isFinite(budget) || budget < 1 || budget > 100000) return fehler('eingabe', 'Das Budget liegt zwischen 1 und 100000 USD.');
+  if (typeof hilfen !== 'number' || !Number.isInteger(hilfen) || hilfen < 1 || hilfen > 1000) return fehler('eingabe', 'Das Tageslimit ist eine ganze Zahl von 1 bis 1000.');
+  const gerundet = Math.round(budget * 100) / 100;
+  await u.daten.kostenrahmenSetzen(gerundet, hilfen);
+  return { status: 200, body: { budgetUsd: gerundet, hilfenProTag: hilfen } };
+}
+
+type Gewaehlt = { ok: true; b: Vorbereitet; entwurf: GespeicherterEntwurf; nr: number } | { ok: false; antwort: Antwort };
 
 /** Lädt einen eigenen Entwurf und eine Variante daraus. Fremde Entwürfe sieht die Datenbank nicht. */
 async function varianteWaehlen(u: Umfeld, eingabe: unknown): Promise<Gewaehlt> {
@@ -350,17 +412,13 @@ export async function hook(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const { b, entwurf, nr } = w;
   const v = entwurf.varianten[nr];
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  let antwort: string;
+  const r = await kiText(u, b, buildHookPrompt({ text: v.text, profil, einstellungen, vorher: v.hook?.vorher ?? null }), HILFSAUFRUF);
+  if (!r.ok) return r.antwort;
   try {
-    antwort = await b.ki.text({ prompt: buildHookPrompt({ text: v.text, profil, einstellungen, vorher: v.hook?.vorher ?? null }), maxTokens: 4000 });
-  } catch (e) {
-    return kiFehler(e, b.rolle);
-  }
-  try {
-    const bewertung = ohneEszett(parseHook(extractJson(antwort)));
-    await u.daten.entwurfAktualisieren(entwurf.id, entwurf.varianten.map((x, i) => (i === nr ? { ...x, hook: bewertung } : x)));
+    const bewertung = ohneEszett(parseHook(extractJson(r.text)));
+    await u.daten.varianteAendern(entwurf.id, nr, { hook: bewertung });
     return { status: 200, body: bewertung };
   } catch {
     return UNLESBAR();
@@ -373,17 +431,14 @@ export async function karussell(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   if (!w.ok) return w.antwort;
   const { b, entwurf, nr } = w;
   const { einstellungen } = await u.daten.profil(b.firmaId);
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  let antwort: string;
+  const v = entwurf.varianten[nr];
+  const r = await kiText(u, b, buildCarouselPrompt({ text: v.text, einstellungen }), HILFSAUFRUF);
+  if (!r.ok) return r.antwort;
   try {
-    antwort = await b.ki.text({ prompt: buildCarouselPrompt({ text: entwurf.varianten[nr].text, einstellungen }), maxTokens: 4000 });
-  } catch (e) {
-    return kiFehler(e, b.rolle);
-  }
-  try {
-    const folien = ohneEszett(parseSlides(extractJson(antwort)));
-    await u.daten.entwurfAktualisieren(entwurf.id, entwurf.varianten.map((x, i) => (i === nr ? { ...x, bildzeile: x.bildzeile || bildzeileOderErsterSatz(x), folien } : x)));
+    const folien = ohneEszett(parseSlides(extractJson(r.text)));
+    await u.daten.varianteAendern(entwurf.id, nr, v.bildzeile ? { folien } : { folien, bildzeile: bildzeileOderErsterSatz(v) });
     return { status: 200, body: { folien } };
   } catch {
     return UNLESBAR();
@@ -398,16 +453,12 @@ export async function antworten(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const kommentar = text(roh.kommentar);
   if (!kommentar) return fehler('eingabe', 'Füg zuerst den Kommentar ein.');
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
-  const gesperrt = await hilfeBuchen(u, b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  let antwort: string;
+  const r = await kiText(u, b, buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen, angebot: text(roh.angebot) }), HILFSAUFRUF);
+  if (!r.ok) return r.antwort;
   try {
-    antwort = await b.ki.text({ prompt: buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen, angebot: text(roh.angebot) }), maxTokens: 2000 });
-  } catch (e) {
-    return kiFehler(e, b.rolle);
-  }
-  try {
-    return { status: 200, body: ohneEszett(parseReplies(extractJson(antwort))) };
+    return { status: 200, body: ohneEszett(parseReplies(extractJson(r.text))) };
   } catch {
     return UNLESBAR();
   }

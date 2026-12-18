@@ -2,7 +2,8 @@ import { beforeEach, expect, test } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import * as ablauf from '@/lib/ai/ablauf';
-import type { Daten, Ki, Umfeld, GespeicherterEntwurf } from '@/lib/ai/typen';
+import type { Daten, Ki, Umfeld, GespeicherterEntwurf, Verbrauch } from '@/lib/ai/typen';
+import { kostenUsd } from '@/lib/ai/model';
 import { normEinstellungen } from '@/lib/post-logic';
 import { KiAbbruch } from '@/lib/ai/antwort';
 
@@ -28,9 +29,17 @@ let zustand: {
   posts: number; limit: number;
   entwuerfe: GespeicherterEntwurf[];
   themen: Map<string, { themen: unknown; ohne_suche: boolean; signatur?: string | null }>;
-  kiAufrufe: { prompt: string; websuche?: boolean; schluessel: string }[];
+  kiAufrufe: { prompt: string; websuche?: boolean; schluessel: string; stufe?: string; maxTokens?: number }[];
+  /** Was ein gelungener Aufruf verbraucht, was ein gescheiterter vor dem Fehler schon verbraucht hat und was ein abgebrochener Strom. */
+  kiVerbrauch: Verbrauch; fehlerVerbrauch: Verbrauch; abbruchVerbrauch: Verbrauch;
+  /** Läuft, während die KI arbeitet: so lässt sich ein zweites Fenster nachstellen. */
+  waehrendKi: (() => void) | null;
+  kosten: { firmaId: string; verbrauch: Verbrauch; usd: number }[];
+  budgetErreicht: boolean; budget: number;
+  kostenrahmen: { budget: number; hilfenProTag: number } | null;
+  themenSchloesser: string[]; themenSpeichernScheitert: boolean;
   kiAntwort: string | Error;
-  gespeicherterSchluessel: { chiffre: string; endung: string } | null;
+  gespeicherterSchluessel: { chiffre: string; endung: string; themenSchloss: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
   einstellungen: Record<string, unknown>;
   hilfen: number; hilfenLimit: number;
@@ -61,7 +70,8 @@ function umfeld(): Umfeld {
       b.eingeloest = true;
       const id = `e${zustand.entwuerfe.length + 1}`; zustand.entwuerfe.push({ ...e, id, ueberarbeitungen: 0 }); return id;
     },
-    entwurfLaden: async (id) => zustand.entwuerfe.find((e) => e.id === id) ?? null,
+    // Wie die Datenbank: eine Kopie, kein Verweis auf den gespeicherten Stand
+    entwurfLaden: async (id) => structuredClone(zustand.entwuerfe.find((e) => e.id === id) ?? null),
     lernstoff: async () => zustand.entwuerfe.map((e) => ({ serie: e.serie ?? null, ergebnis: e.ergebnis ?? null, varianten: e.varianten, gepostet: !!(e as { gepostet?: boolean }).gepostet })),
     ueberarbeitungZaehlen: async (id) => {
       const e = zustand.entwuerfe.find((x) => x.id === id);
@@ -69,9 +79,23 @@ function umfeld(): Umfeld {
       e.ueberarbeitungen += 1;
       return true;
     },
-    entwurfAktualisieren: async (id, varianten) => { zustand.entwuerfe.find((x) => x.id === id)!.varianten = varianten; },
+    // Wie variante_aendern in der Datenbank: nur die genannten Felder der einen Variante
+    varianteAendern: async (id, nr, setzen, entfernen = []) => {
+      const e = zustand.entwuerfe.find((x) => x.id === id);
+      if (!e || !e.varianten[nr]) return;
+      const v = { ...e.varianten[nr] } as Record<string, unknown>;
+      for (const k of entfernen) delete v[k];
+      e.varianten[nr] = { ...v, ...setzen } as never;
+    },
     themenLaden: async (branche, woche, fokus) => zustand.themen.get(branche + woche + fokus) ?? null,
-    themenSpeichern: async (branche, woche, fokus, themen, ohneSuche, signatur) => { zustand.themen.set(branche + woche + fokus, { themen, ohne_suche: ohneSuche, signatur }); },
+    themenSpeichern: async (branche, woche, fokus, themen, ohneSuche, signatur, schloss) => {
+      zustand.themenSchloesser.push(schloss);
+      if (zustand.themenSpeichernScheitert) throw new Error('falsches Schloss');
+      zustand.themen.set(branche + woche + fokus, { themen, ohne_suche: ohneSuche, signatur });
+    },
+    budget: async () => ({ erreicht: zustand.budgetErreicht, budget: zustand.budget }),
+    kostenBuchen: async (firmaId, verbrauch, usd) => { zustand.kosten.push({ firmaId, verbrauch: { ...verbrauch }, usd }); },
+    kostenrahmenSetzen: async (budget, hilfenProTag) => { zustand.kostenrahmen = { budget, hilfenProTag }; },
     hilfeBuchen: async () => {
       if (zustand.hilfen >= zustand.hilfenLimit) return { erlaubt: false, limit: zustand.hilfenLimit };
       zustand.hilfen += 1;
@@ -81,20 +105,29 @@ function umfeld(): Umfeld {
       const e = zustand.entwuerfe.find((x) => x.id === id);
       if (e && e.ueberarbeitungen > 0) e.ueberarbeitungen -= 1;
     },
-    schluesselSetzen: async (chiffre, endung) => { zustand.gespeicherterSchluessel = { chiffre, endung }; },
+    schluesselSetzen: async (chiffre, endung, themenSchloss) => { zustand.gespeicherterSchluessel = { chiffre, endung, themenSchloss }; },
     schluesselEntfernen: async () => { zustand.gespeicherterSchluessel = null; },
     limitSetzen: async (n) => { zustand.limit = n; },
   };
+  const dazu = (v: Verbrauch, x: Verbrauch) => { v.eingabe += x.eingabe; v.ausgabe += x.ausgabe; v.suchen += x.suchen; };
   const ki = (schluessel: string): Ki => ({
-    text: async ({ prompt, websuche }) => {
-      zustand.kiAufrufe.push({ prompt, websuche, schluessel });
-      if (zustand.kiAntwort instanceof Error) throw zustand.kiAntwort;
+    text: async ({ prompt, websuche, stufe, maxTokens, verbrauch }) => {
+      zustand.kiAufrufe.push({ prompt, websuche, schluessel, stufe, maxTokens });
+      zustand.waehrendKi?.();
+      if (zustand.kiAntwort instanceof Error) { dazu(verbrauch, zustand.fehlerVerbrauch); throw zustand.kiAntwort; }
+      dazu(verbrauch, { ...zustand.kiVerbrauch, suchen: websuche ? 2 : 0 });
       return zustand.kiAntwort;
     },
-    strom: async function* ({ prompt }) {
-      zustand.kiAufrufe.push({ prompt, schluessel });
-      if (zustand.kiAntwort instanceof Error) throw zustand.kiAntwort;
-      for (const teil of zustand.kiAntwort.match(/[\s\S]{1,5}/g) ?? []) yield teil;
+    strom: async function* ({ prompt, stufe, maxTokens, verbrauch }) {
+      zustand.kiAufrufe.push({ prompt, schluessel, stufe, maxTokens });
+      if (zustand.kiAntwort instanceof Error) { dazu(verbrauch, zustand.fehlerVerbrauch); throw zustand.kiAntwort; }
+      let fertig = false;
+      try {
+        for (const teil of zustand.kiAntwort.match(/[\s\S]{1,5}/g) ?? []) yield teil;
+        fertig = true;
+      } finally {
+        dazu(verbrauch, fertig ? zustand.kiVerbrauch : zustand.abbruchVerbrauch);
+      }
     },
     pruefen: async () => {
       zustand.kiAufrufe.push({ prompt: 'pruefen', schluessel });
@@ -111,6 +144,8 @@ beforeEach(() => {
     user: { id: 'u1', email: 'a@a.example' }, rolle: 'mitglied', chiffre: verschluesseln(SCHLUESSEL, SECRET, 'firma-1'),
     posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
     hilfen: 0, hilfenLimit: 40,
+    kiVerbrauch: { eingabe: 2000, ausgabe: 1000, suchen: 0 }, fehlerVerbrauch: { eingabe: 0, ausgabe: 0, suchen: 0 }, abbruchVerbrauch: { eingabe: 2000, ausgabe: 5, suchen: 0 },
+    waehrendKi: null, kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false,
   };
 });
 
@@ -170,13 +205,14 @@ test('Monatslimit erreicht: 402 mit Datum, kein Aufruf an die API', async () => 
   expect(zustand.posts).toBe(30);
 });
 
-test('Antwort ohne JSON: 502 antwort_unlesbar, Buchung zurückgenommen, nichts gespeichert', async () => {
+test('Antwort ohne JSON: 502 antwort_unlesbar, nichts gespeichert; der Aufruf hat Tokens gekostet, darum bleibt die Buchung', async () => {
   zustand.kiAntwort = 'Leider kann ich das nicht.';
   const r = await ablauf.post(umfeld(), eingabe);
   expect(r.status).toBe(502);
   expect(r.body).toMatchObject({ fehler: 'antwort_unlesbar', meldung: 'Versuche es noch einmal.' });
-  expect(zustand.posts).toBe(0);
+  expect(zustand.posts).toBe(1);
   expect(zustand.entwuerfe).toHaveLength(0);
+  expect(zustand.kosten).toHaveLength(1);
 });
 
 test('weniger als drei Varianten: 502 antwort_unlesbar', async () => {
@@ -515,7 +551,7 @@ test('antworten: drei Vorschläge und bei Stichwort eine Direktnachricht, zählt
   expect((await ablauf.antworten(umfeld(), { kommentar: '  ' })).status).toBe(400);
 });
 
-test('abgeschnittene oder abgelehnte Antwort: eigene Meldung mit Ursache, Buchung zurückgenommen', async () => {
+test('abgeschnittene oder abgelehnte Antwort ohne Tokens: eigene Meldung mit Ursache, Buchung zurückgenommen', async () => {
   zustand.kiAntwort = new KiAbbruch('zu_lang');
   const lang = await ablauf.post(umfeld(), eingabe);
   expect(lang.status).toBe(502);
@@ -525,4 +561,137 @@ test('abgeschnittene oder abgelehnte Antwort: eigene Meldung mit Ursache, Buchun
   zustand.kiAntwort = new KiAbbruch('abgelehnt');
   const nein = await ablauf.post(umfeld(), eingabe);
   expect(nein.body).toMatchObject({ fehler: 'abgelehnt' });
+});
+
+test('N5: Denkstufe und Obergrenze: Post mit medium und 32000 Tokens, alle Hilfsaufrufe mit low und 16000', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  expect(zustand.kiAufrufe.at(-1)).toMatchObject({ stufe: 'medium', maxTokens: 32000 });
+  const hilfen: [string, () => Promise<unknown>, string][] = [
+    ['fragen', () => ablauf.fragen(umfeld(), eingabe), JSON.stringify({ fragen: ['a', 'b', 'c'] })],
+    ['themen', () => ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' }), JSON.stringify({ themen: [] })],
+    ['hook', () => ablauf.hook(umfeld(), { entwurfId: 'e1', variante: 0 }), JSON.stringify({ note: 5, urteil: 'u', vorschlaege: [] })],
+    ['karussell', () => ablauf.karussell(umfeld(), { entwurfId: 'e1', variante: 0 }), JSON.stringify({ folien: [] })],
+    ['antworten', () => ablauf.antworten(umfeld(), { kommentar: 'Danke' }), JSON.stringify({ antworten: [] })],
+    ['ueberarbeiten', async () => einsammeln((await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' })).strom!), 'Neu.'],
+  ];
+  for (const [name, ruf, antwort] of hilfen) {
+    zustand.kiAntwort = antwort;
+    const vorher = zustand.kiAufrufe.length;
+    await ruf();
+    expect(zustand.kiAufrufe.length, name).toBe(vorher + 1);
+    expect(zustand.kiAufrufe.at(-1), name).toMatchObject({ stufe: 'low', maxTokens: 16000 });
+  }
+});
+
+test('N4: nach jedem Aufruf an die KI werden die Kosten der Firma gebucht, mit Websuchen und in USD', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  expect(zustand.kosten).toEqual([{ firmaId: 'firma-1', verbrauch: { eingabe: 2000, ausgabe: 1000, suchen: 0 }, usd: kostenUsd({ eingabe: 2000, ausgabe: 1000, suchen: 0 }) }]);
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'R', titel: 'T', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }] });
+  await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: 'Cloud' });
+  expect(zustand.kosten[1].verbrauch.suchen).toBe(2);
+  expect(zustand.kosten[1].usd).toBeCloseTo(0.016 + 0.04 + 0.02);
+  // Die gespeicherte Liste kostet nichts
+  await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur', fokus: 'Cloud' });
+  expect(zustand.kosten).toHaveLength(2);
+});
+
+test('N4: scheitert der Post nach verbrauchten Tokens, bleiben Buchung und Kosten; ohne Tokens wird zurückgenommen und nichts gebucht', async () => {
+  zustand.kiAntwort = new KiAbbruch('zu_lang');
+  zustand.fehlerVerbrauch = { eingabe: 3000, ausgabe: 32000, suchen: 0 };
+  const r = await ablauf.post(umfeld(), eingabe);
+  expect(r.body).toMatchObject({ fehler: 'zu_lang' });
+  expect(zustand.posts).toBe(1);
+  expect(zustand.kosten).toHaveLength(1);
+  expect(zustand.kosten[0].usd).toBeCloseTo(0.024 + 1.28);
+  zustand.kiAntwort = new ApiFehler(401);
+  zustand.fehlerVerbrauch = { eingabe: 0, ausgabe: 0, suchen: 0 };
+  await ablauf.post(umfeld(), eingabe);
+  expect(zustand.posts).toBe(1);
+  expect(zustand.kosten).toHaveLength(1);
+});
+
+test('N4: auch gescheiterte Hilfsaufrufe und ein abgebrochener Strom beim Überarbeiten werden als Kosten gebucht', async () => {
+  zustand.kiAntwort = new KiAbbruch('zu_lang');
+  zustand.fehlerVerbrauch = { eingabe: 500, ausgabe: 16000, suchen: 0 };
+  await ablauf.fragen(umfeld(), eingabe);
+  expect(zustand.kosten.map((k) => k.verbrauch)).toEqual([{ eingabe: 500, ausgabe: 16000, suchen: 0 }]);
+  zustand.kiAntwort = DREI;
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = 'Ein langer neuer Text, der nie zu Ende gelesen wird.';
+  const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'kürzer' });
+  const it = r.strom![Symbol.asyncIterator]();
+  await it.next();
+  await it.return?.();
+  expect(zustand.kosten.at(-1)!.verbrauch).toEqual({ eingabe: 2000, ausgabe: 5, suchen: 0 });
+});
+
+test('N4: ist das Monatsbudget der Firma erreicht, ruft niemand mehr die KI; die Meldung sagt, wer es ändert und ab wann es weitergeht', async () => {
+  zustand.budgetErreicht = true;
+  zustand.kiAntwort = JSON.stringify({ fragen: ['a', 'b', 'c'] });
+  const m = await ablauf.post(umfeld(), eingabe);
+  expect(m.status).toBe(402);
+  expect(m.body).toMatchObject({ fehler: 'budget' });
+  const text = (m.body as { meldung: string; link?: string });
+  expect(text.meldung).toContain('50 USD');
+  expect(text.meldung).toContain('1. Januar 2027');
+  expect(text.meldung).toContain('Verwalter');
+  expect(text.link).toBeUndefined();
+  expect(zustand.posts).toBe(0);
+  for (const r of [await ablauf.fragen(umfeld(), eingabe), await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' }), await ablauf.antworten(umfeld(), { kommentar: 'x' })]) {
+    expect(r.status).toBe(402);
+  }
+  expect(zustand.hilfen).toBe(0);
+  expect(zustand.kiAufrufe).toHaveLength(0);
+  zustand.rolle = 'verwalter';
+  const v = await ablauf.fragen(umfeld(), eingabe);
+  expect(v.body).toMatchObject({ fehler: 'budget', link: '/einstellungen' });
+});
+
+test('N4: Kostenrahmen setzen nur Verwalter, Budget 1 bis 100000 USD, Tageslimit ganze Zahl 1 bis 1000', async () => {
+  expect((await ablauf.kostenrahmenSetzen(umfeld(), { budgetUsd: 100, hilfenProTag: 50 })).status).toBe(403);
+  zustand.rolle = 'verwalter';
+  for (const [b, h] of [[0.5, 40], [100001, 40], ['50', 40], [50, 0], [50, 1001], [50, 2.5], [NaN, 40], [50, null]]) {
+    expect((await ablauf.kostenrahmenSetzen(umfeld(), { budgetUsd: b, hilfenProTag: h })).status).toBe(400);
+  }
+  expect(zustand.kostenrahmen).toBeNull();
+  const r = await ablauf.kostenrahmenSetzen(umfeld(), { budgetUsd: 120.5, hilfenProTag: 60 });
+  expect(r.status).toBe(200);
+  expect(zustand.kostenrahmen).toEqual({ budget: 120.5, hilfenProTag: 60 });
+});
+
+test('K6: Hook-Check und Karussell in zwei Fenstern überschreiben einander nicht', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = JSON.stringify({ note: 6, urteil: 'gut', vorschlaege: [{ text: 'Besser', note: 8 }] });
+  // Während die KI den Hook bewertet, speichert das andere Fenster Folien zur selben Variante
+  zustand.waehrendKi = () => { (zustand.entwuerfe[0].varianten[0] as unknown as Record<string, unknown>).folien = [{ titel: 'Aus Fenster 2', text: 'x' }]; };
+  await ablauf.hook(umfeld(), { entwurfId: 'e1', variante: 0 });
+  const v = zustand.entwuerfe[0].varianten[0];
+  expect(v.hook).toMatchObject({ note: 6 });
+  expect(v.folien).toEqual([{ titel: 'Aus Fenster 2', text: 'x' }]);
+  // Und umgekehrt: Karussell lässt eine inzwischen gespeicherte Hook-Note stehen
+  zustand.kiAntwort = JSON.stringify({ folien: [{ titel: 'A', text: 'a' }, { titel: 'B', text: 'b' }, { titel: 'C', text: 'c' }] });
+  zustand.waehrendKi = () => { zustand.entwuerfe[0].varianten[0].hook = { note: 9, urteil: 'neu', vorschlaege: [] }; };
+  await ablauf.karussell(umfeld(), { entwurfId: 'e1', variante: 0 });
+  expect(zustand.entwuerfe[0].varianten[0].hook).toMatchObject({ note: 9 });
+  expect(zustand.entwuerfe[0].varianten[0].folien).toHaveLength(3);
+});
+
+test('K3: Themen werden mit dem Schloss des Servers gespeichert, dasselbe Schloss geht beim Hinterlegen des Schlüssels mit', async () => {
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'R', titel: 'T', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }] });
+  await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
+  const [schloss] = zustand.themenSchloesser;
+  expect(schloss.length).toBeGreaterThanOrEqual(20);
+  expect(schloss).not.toContain(SECRET);
+  zustand.rolle = 'verwalter';
+  zustand.kiAntwort = 'ok';
+  await ablauf.schluesselSetzen(umfeld(), { schluessel: SCHLUESSEL });
+  expect(zustand.gespeicherterSchluessel!.themenSchloss).toBe(schloss);
+});
+
+test('K3: lässt die Datenbank das Speichern der Themen nicht zu, kommt die gefundene Liste trotzdem an', async () => {
+  zustand.themenSpeichernScheitert = true;
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'R', titel: 'Gefunden', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }] });
+  const r = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
+  expect(r.status).toBe(200);
+  expect((r.body as { themen: { titel: string }[] }).themen[0].titel).toBe('Gefunden');
 });

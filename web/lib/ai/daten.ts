@@ -1,6 +1,6 @@
 import 'server-only';
 import { supabaseAufServer, type Mitgliedschaft, type Rolle } from '@/lib/supabase/server';
-import { normEinstellungen, type Variante } from '@/lib/post-logic';
+import { normEinstellungen } from '@/lib/post-logic';
 import type { Daten, GespeicherterEntwurf, Lernstoff } from './typen';
 
 function pruefe<T>(r: { data: T; error: { message: string } | null }): T {
@@ -59,14 +59,21 @@ export async function supabaseDaten(): Promise<Daten> {
     async ueberarbeitungZaehlen(id) {
       return pruefe(await db.rpc('ueberarbeitung_zaehlen', { p_entwurf: id })) === true;
     },
-    async entwurfAktualisieren(id, varianten: Variante[]) {
-      pruefe(await db.from('entwuerfe').update({ varianten }).eq('id', id));
+    async varianteAendern(id, nr, setzen, entfernen = []) {
+      pruefe(await db.rpc('variante_aendern', { p_entwurf: id, p_nr: nr, p_setzen: setzen, p_entfernen: entfernen }));
     },
     async themenLaden(branche, woche, fokus) {
       return pruefe(await db.from('themen').select('themen, ohne_suche, signatur').eq('branche', branche).eq('woche', woche).eq('fokus', fokus).maybeSingle());
     },
-    async themenSpeichern(branche, woche, fokus, themen, ohneSuche, signatur) {
-      pruefe(await db.rpc('themen_speichern', { p_branche: branche, p_woche: woche, p_fokus: fokus, p_themen: themen, p_ohne_suche: ohneSuche, p_signatur: signatur }));
+    async themenSpeichern(branche, woche, fokus, themen, ohneSuche, signatur, schloss) {
+      pruefe(await db.rpc('themen_speichern', { p_branche: branche, p_woche: woche, p_fokus: fokus, p_themen: themen, p_ohne_suche: ohneSuche, p_signatur: signatur, p_schloss: schloss }));
+    },
+    async budget(firmaId) {
+      const z = (pruefe(await db.rpc('budget_pruefen', { p_firma: firmaId })) as { erreicht: boolean; budget_usd: number | string }[])[0];
+      return { erreicht: !!z?.erreicht, budget: Number(z?.budget_usd ?? 50) };
+    },
+    async kostenBuchen(firmaId, v, usd) {
+      pruefe(await db.rpc('kosten_buchen', { p_firma: firmaId, p_eingabe: v.eingabe, p_ausgabe: v.ausgabe, p_suchen: v.suchen, p_usd: Number(usd.toFixed(6)) }));
     },
     async hilfeBuchen(firmaId) {
       const z = (pruefe(await db.rpc('hilfe_buchen', { p_firma: firmaId })) as { erlaubt: boolean; limit_pro_tag: number }[])[0];
@@ -75,14 +82,17 @@ export async function supabaseDaten(): Promise<Daten> {
     async ueberarbeitungZuruecknehmen(id) {
       pruefe(await db.rpc('ueberarbeitung_zuruecknehmen', { p_entwurf: id }));
     },
-    async schluesselSetzen(chiffre, endung) {
-      pruefe(await db.rpc('firmenschluessel_setzen', { p_chiffre: chiffre, p_endung: endung }));
+    async schluesselSetzen(chiffre, endung, themenSchloss) {
+      pruefe(await db.rpc('firmenschluessel_setzen', { p_chiffre: chiffre, p_endung: endung, p_themen_schloss: themenSchloss }));
     },
     async schluesselEntfernen() {
       pruefe(await db.rpc('firmenschluessel_entfernen'));
     },
     async limitSetzen(limit) {
       pruefe(await db.rpc('limit_setzen', { p_limit: limit }));
+    },
+    async kostenrahmenSetzen(budgetUsd, hilfenProTag) {
+      pruefe(await db.rpc('kostenrahmen_setzen', { p_budget: budgetUsd, p_hilfen: hilfenProTag }));
     },
   };
 }

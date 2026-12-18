@@ -36,6 +36,11 @@ Ein Push auf `main` genügt:
 
 Solange die Secrets fehlen, überspringt «Ausliefern» alles und sagt das im Protokoll.
 
+## Nach dem Einspielen von 0009 (Kosten und Themenschloss)
+
+- Jede Firma startet mit einem Monatsbudget von 50 USD für die KI und 40 Hilfsaufrufen pro Person und Tag. Verwalter ändern beides in den Einstellungen unter «Budget und Grenzen». Die Kosten sind aus Tokens und Listenpreisen geschätzt (Preise in `web/lib/ai/model.ts`), massgebend bleibt die Abrechnung in der Anthropic Console. Ändert Anthropic die Preise oder das Modell, die Werte dort nachführen.
+- Die Themenliste der Woche lässt sich nur noch mit einem Schloss überschreiben, das der Server aus `KEY_ENCRYPTION_SECRET` ableitet. Bei Firmen, deren Schlüssel vor 0009 hinterlegt wurde, legt die erste Themensuche das Schloss fest. Wer ganz sicher gehen will, lässt den Verwalter den KI-Schlüssel einmal neu hinterlegen: Dann setzt der Server das Schloss selbst. Wird `KEY_ENCRYPTION_SECRET` gewechselt, müssen die Verwalter den Schlüssel ohnehin neu hinterlegen, das Schloss wechselt dabei mit.
+
 ## Auf den vorherigen Stand zurück
 
 - **App:** Jedes Abbild liegt zusätzlich unter der Kennung seines Commits in der Registry. Beim Hosting das Abbild des vorherigen Commits wählen, oder den fehlerhaften Commit mit `git revert` zurücknehmen und pushen.

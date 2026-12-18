@@ -24,6 +24,10 @@ function zuruecksetzen(neu = {}) {
     },
     chiffre: neu.chiffre ?? null,
     buchungen: new Map(),
+    kosten: [],
+    budgetUsd: neu.budgetUsd ?? 50,
+    hilfen: neu.hilfen ?? 0,
+    hilfenLimit: neu.hilfenLimit ?? 40,
     ...('ki' in neu ? { ki: neu.ki } : {}),
   };
 }
@@ -57,7 +61,7 @@ function filter(zeilen, url) {
 const RPC = {
   einladung_einloesen: () => FIRMA,
   firmenschluessel_chiffre: () => z.chiffre,
-  firmenschluessel_setzen: (a) => { z.chiffre = a.p_chiffre; z.tabellen.firmenschluessel_info[0].endung = a.p_endung; return null; },
+  firmenschluessel_setzen: (a) => { z.chiffre = a.p_chiffre; if (a.p_themen_schloss) z.schloss = a.p_themen_schloss; z.tabellen.firmenschluessel_info[0].endung = a.p_endung; return null; },
   firmenschluessel_entfernen: () => { z.chiffre = null; z.tabellen.firmenschluessel_info[0].endung = null; return null; },
   limit_setzen: (a) => { z.tabellen.firmenschluessel_info[0].limit_pro_person = a.p_limit; return null; },
   verbrauch_buchen: () => {
@@ -90,8 +94,23 @@ const RPC = {
     return true;
   },
   firma_verlassen: () => null,
-  mitglieder_uebersicht: () => [{ user_id: USER.id, email: USER.email, rolle: z.tabellen.mitglieder[0].rolle, posts: z.tabellen.verbrauch[0].posts }],
+  mitglieder_uebersicht: () => [{ user_id: USER.id, email: USER.email, rolle: z.tabellen.mitglieder[0].rolle, posts: z.tabellen.verbrauch[0].posts, usd: summe() }],
+  kosten_buchen: (a) => { z.kosten.push({ eingabe: a.p_eingabe, ausgabe: a.p_ausgabe, suchen: a.p_suchen, usd: a.p_usd }); return null; },
+  budget_pruefen: () => [{ erreicht: summe() >= z.budgetUsd, budget_usd: z.budgetUsd }],
+  firma_kosten: () => [{ kosten_usd: summe(), budget_usd: z.budgetUsd, hilfen_pro_tag: z.hilfenLimit }],
+  kostenrahmen_setzen: (a) => { z.budgetUsd = a.p_budget; z.hilfenLimit = a.p_hilfen; return null; },
+  variante_aendern: (a) => {
+    const e = z.tabellen.entwuerfe.find((x) => x.id === a.p_entwurf);
+    if (!e || !e.varianten[a.p_nr]) return false;
+    const v = { ...e.varianten[a.p_nr] };
+    for (const k of a.p_entfernen ?? []) delete v[k];
+    e.varianten[a.p_nr] = { ...v, ...a.p_setzen };
+    return true;
+  },
   themen_speichern: (a) => {
+    // Wie die Datenbank: ohne das Schloss des Servers wird nichts geschrieben, das erste Schloss gilt
+    if (!a.p_schloss || (z.schloss && z.schloss !== a.p_schloss)) return { __fehler: 'falsches Schloss' };
+    z.schloss = a.p_schloss;
     const t = z.tabellen.themen;
     const zeile = { firma_id: FIRMA, branche: a.p_branche, woche: a.p_woche, fokus: a.p_fokus ?? '', themen: a.p_themen, ohne_suche: a.p_ohne_suche, signatur: a.p_signatur };
     const i = t.findIndex((x) => x.branche === zeile.branche && x.woche === zeile.woche && x.fokus === zeile.fokus);
@@ -99,16 +118,19 @@ const RPC = {
     return null;
   },
   hilfe_buchen: () => {
-    z.hilfen = (z.hilfen ?? 0) + 1;
-    return [{ erlaubt: z.hilfen <= (z.hilfenLimit ?? 40), limit_pro_tag: z.hilfenLimit ?? 40 }];
+    if (z.hilfen >= z.hilfenLimit) return [{ erlaubt: false, limit_pro_tag: z.hilfenLimit }];
+    z.hilfen += 1;
+    return [{ erlaubt: true, limit_pro_tag: z.hilfenLimit }];
   },
   ueberarbeitung_zuruecknehmen: (a) => {
     const e = z.tabellen.entwuerfe.find((x) => x.id === a.p_entwurf);
     if (e && e.ueberarbeitungen > 0) e.ueberarbeitungen -= 1;
     return null;
   },
-  mein_stand: () => [{ posts: z.tabellen.verbrauch[0].posts, limit_pro_person: z.tabellen.firmenschluessel_info[0].limit_pro_person, endung: z.tabellen.firmenschluessel_info[0].endung }],
+  mein_stand: () => [{ posts: z.tabellen.verbrauch[0].posts, limit_pro_person: z.tabellen.firmenschluessel_info[0].limit_pro_person, endung: z.tabellen.firmenschluessel_info[0].endung,
+    hilfen_heute: z.hilfen, hilfen_pro_tag: z.hilfenLimit }],
 };
+function summe() { return z.kosten.reduce((s, k) => s + k.usd, 0); }
 
 function sse(res, text) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
@@ -149,7 +171,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const p = url.pathname;
   if (p === '/__zustand' && req.method === 'POST') { zuruecksetzen(await lesen(req)); return json(res, 200, { ok: true }); }
-  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen });
+  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit });
   if (p.startsWith('/v1/')) return anthropic(req, res, url);
   if (p === '/auth/v1/user') return req.headers.authorization ? json(res, 200, USER) : json(res, 401, { message: 'kein Token' });
   if (p.startsWith('/auth/v1/')) return json(res, 200, {});

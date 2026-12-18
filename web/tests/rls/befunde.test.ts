@@ -43,9 +43,9 @@ test('Hilfsaufrufe: höchstens 40 pro Person und Tag, nur für die eigene Firma,
 });
 
 test('Themen werden je Suchgebiet gespeichert, mit Unterschrift, und eine neue Liste ersetzt die alte', async () => {
-  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, '', '[{"titel":"alle"}]'::jsonb, false, 'sig1')`));
-  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, 'Cloud', '[{"titel":"cloud"}]'::jsonb, false, 'sig2')`));
-  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, '', '[{"titel":"neu"}]'::jsonb, false, 'sig3')`));
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, '', '[{"titel":"alle"}]'::jsonb, false, 'sig1', 'schloss-des-servers-0123456789')`));
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, 'Cloud', '[{"titel":"cloud"}]'::jsonb, false, 'sig2', 'schloss-des-servers-0123456789')`));
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, '', '[{"titel":"neu"}]'::jsonb, false, 'sig3', 'schloss-des-servers-0123456789')`));
   const r = await als(db, a1, () => db.query(`select fokus, themen, signatur from themen where branche = 'IT' order by fokus`));
   expect(r.rows).toEqual([{ fokus: '', themen: [{ titel: 'neu' }], signatur: 'sig3' }, { fokus: 'Cloud', themen: [{ titel: 'cloud' }], signatur: 'sig2' }]);
 });

@@ -1,33 +1,71 @@
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 import { MODELL } from './model';
-import { mitFortsetzung, pruefeEnde, type Nachricht } from './antwort';
+import { bucheVerbrauch, mitFortsetzung, pruefeEnde, type Nachricht, type Verbrauch } from './antwort';
 import type { Ki } from './typen';
+
+/**
+ * Bucht den Verbrauch eines Stroms, der nicht regulär zu Ende kam: den letzten gemeldeten Stand, für die Ausgabe
+ * mindestens eine Schätzung aus den schon gestreamten Zeichen. Ohne Meldung und ohne Text hat der Aufruf nichts gekostet.
+ */
+function abgebrochen(verbrauch: Verbrauch, strom: { currentMessage?: { usage?: unknown } | undefined }, zeichen: number) {
+  const u = strom.currentMessage?.usage as Parameters<typeof bucheVerbrauch>[1];
+  if (u || zeichen) bucheVerbrauch(verbrauch, u, zeichen);
+}
 
 /** KI-Zugang mit dem Schlüssel einer Firma. Der Schlüssel bleibt in diesem Objekt und wird nie protokolliert. */
 export function kiMitSchluessel(schluessel: string): Ki {
   const client = new Anthropic({ apiKey: schluessel, maxRetries: 1, timeout: 280_000 });
   return {
-    async text({ prompt, maxTokens, websuche }) {
-      // Gestreamt, damit lange Antworten nicht an einer Zeitgrenze scheitern. Pausierte Suchen werden fortgesetzt.
+    async text({ prompt, maxTokens, stufe, websuche, verbrauch }) {
+      // Gestreamt, damit lange Antworten nicht an einer Zeitgrenze scheitern. Pausierte Suchen werden fortgesetzt,
+      // der Verbrauch aller Runden wird summiert.
       return mitFortsetzung(async (messages, container) => {
         const strom = client.messages.stream({
           model: MODELL,
           max_tokens: maxTokens,
+          output_config: { effort: stufe },
           messages: messages as Anthropic.MessageParam[],
           ...(container ? { container } : {}),
           ...(websuche ? { tools: [{ type: 'web_search_20260318' as const, name: 'web_search' as const, max_uses: 8 }] } : {}),
         });
-        return (await strom.finalMessage()) as unknown as Nachricht;
+        let zeichen = 0;
+        strom.on('text', (t) => { zeichen += t.length; });
+        let antwort: Anthropic.Message;
+        try {
+          antwort = await strom.finalMessage();
+        } catch (e) {
+          abgebrochen(verbrauch, strom, zeichen);
+          throw e;
+        }
+        bucheVerbrauch(verbrauch, antwort.usage);
+        return antwort as unknown as Nachricht;
       }, prompt);
     },
-    async *strom({ prompt, maxTokens }) {
-      const strom = client.messages.stream({ model: MODELL, max_tokens: maxTokens, messages: [{ role: 'user', content: prompt }] });
-      for await (const e of strom) {
-        if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') yield e.delta.text;
+    async *strom({ prompt, maxTokens, stufe, verbrauch }) {
+      const strom = client.messages.stream({ model: MODELL, max_tokens: maxTokens, output_config: { effort: stufe }, messages: [{ role: 'user', content: prompt }] });
+      // Fehler kommen über die Schleife unten an. So meldet ein Abbruch keinen unbehandelten Fehler.
+      strom.done().catch(() => {});
+      let zeichen = 0;
+      let fertig = false;
+      try {
+        for await (const e of strom) {
+          if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') {
+            zeichen += e.delta.text.length;
+            yield e.delta.text;
+          }
+        }
+        const antwort = await strom.finalMessage();
+        fertig = true;
+        bucheVerbrauch(verbrauch, antwort.usage);
+        // Ein abgeschnittener Text wird nicht gespeichert
+        pruefeEnde(antwort.stop_reason);
+      } finally {
+        if (!fertig) {
+          abgebrochen(verbrauch, strom, zeichen);
+          strom.abort();
+        }
       }
-      // Ein abgeschnittener Text wird nicht gespeichert
-      pruefeEnde((await strom.finalMessage()).stop_reason);
     },
     async pruefen() {
       await client.models.retrieve(MODELL);
