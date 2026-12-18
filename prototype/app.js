@@ -14,7 +14,7 @@ const state = {
   k: { kommentar: '', postId: '', post: '', ergebnis: null }, ergebnisOffen: null,
   fragen: [], antworten: ['', '', ''],
   result: null, v: 0,
-  themen: null, themenStand: '', themenOhneSuche: false, meinung: {},
+  themen: null, themenStand: '', themenOhneSuche: false, meinung: {}, gebiet: 'Alles', gebietEigen: '', themenFokus: '',
   profil: { was: '', wen: '', tabu: '' }, stil: '',
   e: L.normEinstellungen(null), fGeaendert: false,
   drafts: [],
@@ -92,7 +92,7 @@ function loadLocal() {
   state.e = L.normEinstellungen(local.get('einstellungen', null));
   state.drafts = local.get('drafts', []);
   const t = local.get('themen', null);
-  if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; }
+  if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; state.themenFokus = t.fokus || ''; }
 }
 function draftsPath() { return 'data/users/' + store.uid + '/lists/entwuerfe'; }
 // Beim eigenen Server gilt dessen Stand für alle Geräte. Was nur in diesem Browser liegt, wird zuerst hochgeladen:
@@ -301,15 +301,18 @@ function karussell() {
     await saveDraft(r);
   });
 }
+const fokusJetzt = () => L.normFokus(state.gebiet === 'Eigenes' ? state.gebietEigen : state.gebiet);
 function findTopics() {
+  const fokus = fokusJetzt();
+  if (state.gebiet === 'Eigenes' && !fokus) { err = 'Schreib ein Thema ins Feld, zum Beispiel «Backup» oder «Windows 11».'; renderStatus(); return; }
   run('Claude sucht aktuelle Themen im Netz. Das dauert bis zu einer Minute', async () => {
     const s = await needSample();
     let canSearch = false;
     try { canSearch = !!(await s.limits()).webSearch; } catch { canSearch = false; }
-    const value = await askJson(L.buildTopicsPrompt({ branche: state.f.branche, heute: today() }), canSearch ? { webSearch: true, modelTier: 'default' } : { modelTier: 'default' });
+    const value = await askJson(L.buildTopicsPrompt({ branche: state.f.branche, heute: today(), fokus }), canSearch ? { webSearch: true, modelTier: 'default' } : { modelTier: 'default' });
     state.themen = L.parseTopics(value);
-    state.themenStand = today(); state.themenOhneSuche = !canSearch;
-    local.set('themen', { themen: state.themen, stand: state.themenStand, ohneSuche: state.themenOhneSuche });
+    state.themenStand = today(); state.themenOhneSuche = !canSearch; state.themenFokus = fokus;
+    local.set('themen', { themen: state.themen, stand: state.themenStand, ohneSuche: state.themenOhneSuche, fokus });
   });
 }
 async function copyPost(btn) {
@@ -708,10 +711,16 @@ function viewThemen() {
   const list = state.themen || [];
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Diese Woche aktuell'), h('p', { class: 'lead' }, 'Claude sucht im Netz nach frischen Themen für ' + state.f.branche + '. Zu jedem Thema schreibt es dir einen Entwurf, der zu deinem Firmenprofil passt.')),
-    tonUndLaenge(),
+    h('div', { class: 'panel' },
+      chips('Suchgebiet', [...L.THEMENGEBIETE, 'Eigenes'], state.gebiet, (o) => { state.gebiet = o; }),
+      state.gebiet === 'Eigenes' ? h('div', { class: 'field', style: 'max-width: 420px' }, h('label', { for: 'gebiet-eigen' }, 'Eigenes Thema'),
+        h('input', { type: 'text', id: 'gebiet-eigen', value: state.gebietEigen, maxlength: String(L.FOKUS_MAX), placeholder: 'z. B. Backup, Windows 11, Intune', oninput: (e) => { state.gebietEigen = L.ohneEszett(e.target.value); } })) : null,
+      h('p', { class: 'dim' }, state.gebiet === 'Alles' ? 'Claude sucht quer durch die Branche.' : 'Claude sucht nur Themen zu diesem Gebiet. Gibt es diese Woche wenig dazu, kommen weniger Themen.'),
+      h('div', { class: 'trenner' }),
+      tonUndLaenge()),
     h('div', { class: 'row' },
       h('button', { class: 'btn ' + (list.length ? '' : 'primary'), type: 'button', disabled: !!busy, onclick: findTopics }, list.length ? 'Neu suchen' : 'Aktuelle Themen suchen'),
-      state.themenStand ? h('span', { class: 'dim' }, 'Stand: ' + state.themenStand) : null),
+      state.themenStand ? h('span', { class: 'dim' }, 'Stand: ' + state.themenStand + (list.length ? ', ' + (state.themenFokus ? 'Suchgebiet ' + state.themenFokus : 'alle Gebiete') : '')) : null),
     statusBlock(),
     state.themenOhneSuche && list.length ? h('p', { class: 'notice' }, 'Die Websuche war hier nicht verfügbar. Diese Themen stammen aus Claudes Gedächtnis und können veraltet sein. Bitte besonders gründlich prüfen.') : null,
     list.length ? h('div', { class: 'grid' }, list.map((t, i) => h('div', { class: 'card' },

@@ -302,12 +302,26 @@ export function parseVariants(value) {
   return { varianten, pruefen };
 }
 
-export function buildTopicsPrompt({ branche, heute }) {
+// Suchgebiet für «Aktuelle Themen». «Alles» sucht ohne Einschränkung.
+export const THEMENGEBIETE = ['Alles', 'Sicherheit', 'Microsoft 365', 'Citrix und Arbeitsplatz', 'Cloud und Rechenzentrum', 'Netzwerk', 'KI im IT-Betrieb'];
+export const FOKUS_MAX = 80;
+export function normFokus(text) {
+  const t = String(text ?? '').replace(/\s+/g, ' ').trim().slice(0, FOKUS_MAX);
+  return t === 'Alles' ? '' : t;
+}
+
+export function buildTopicsPrompt({ branche, heute, fokus }) {
+  const f = normFokus(fokus);
   return [
     `Heute ist der ${clip(heute)}. Suche im Netz nach Themen der letzten sieben Tage für die Branche „${clip(branche)}“,`,
     'über die ein Techniker eines IT-Dienstleisters im deutschsprachigen Raum auf LinkedIn etwas Eigenes sagen kann.',
-    'Bevorzuge deutschsprachige Quellen und Herstellerseiten. Geeignet sind Sicherheitslücken und Updates, neue Versionen wichtiger Produkte, Ausfälle, Neues zu KI im IT-Betrieb, Regeln und Fristen.',
-    'Wähle vier bis sechs Themen aus verschiedenen Bereichen. Nimm nur Themen, zu denen du eine Quelle gefunden hast.',
+    'Bevorzuge deutschsprachige Quellen und Herstellerseiten.',
+    f
+      ? `Schwerpunkt: ${f}. Nimm nur Themen zu diesem Schwerpunkt. Findest du dazu in den letzten sieben Tagen wenig, dann nimm lieber weniger Themen oder Themen der letzten 30 Tage, aber nie welche ausserhalb des Schwerpunkts.`
+      : 'Geeignet sind Sicherheitslücken und Updates, neue Versionen wichtiger Produkte, Ausfälle, Neues zu KI im IT-Betrieb, Regeln und Fristen.',
+    f
+      ? 'Wähle bis zu sechs Themen. Nimm nur Themen, zu denen du eine Quelle gefunden hast.'
+      : 'Wähle vier bis sechs Themen aus verschiedenen Bereichen. Nimm nur Themen, zu denen du eine Quelle gefunden hast.',
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
     '{"themen": [{"rubrik": "ein Wort, z. B. Sicherheit", "titel": "Schlagzeile, höchstens 80 Zeichen", "warum": "ein Satz: warum das für Kunden eines IT-Dienstleisters wichtig ist", "quelle_titel": "Name der Quelle", "quelle_url": "https://..."}]}',

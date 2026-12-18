@@ -1,7 +1,7 @@
 // Die Abläufe hinter den KI-Routen. Ohne Next und ohne Netz, damit sie mit gefälschter KI testbar sind.
 import {
   BRANCHEN, LAENGEN, TOENE, abschluss, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
-  extractJson, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
+  extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
   type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
@@ -155,23 +155,25 @@ export async function themen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   if (!b.ok) return b.antwort;
   const branche = text(objekt(eingabe).branche);
   if (!BRANCHEN.includes(branche)) return fehler('eingabe', 'Diese Branche gibt es noch nicht.');
+  // Mit Suchgebiet wird jedes Mal gezielt gesucht. Gespeichert wird nur die Liste über alle Gebiete.
+  const fokus = ohneEszett(normFokus(objekt(eingabe).fokus));
   const woche = wochenbeginn(u.heute);
-  const da = await u.daten.themenLaden(branche, woche);
+  const da = fokus ? null : await u.daten.themenLaden(branche, woche);
   if (da) {
     try {
-      return { status: 200, body: { themen: ohneEszett(parseTopics({ themen: da.themen })), stand: woche, ohneSuche: da.ohne_suche } };
+      return { status: 200, body: { themen: ohneEszett(parseTopics({ themen: da.themen })), stand: woche, ohneSuche: da.ohne_suche, fokus } };
     } catch { /* gespeicherte Liste unbrauchbar: neu suchen */ }
   }
   let antwort: string;
   try {
-    antwort = await b.ki.text({ prompt: buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10) }), maxTokens: 4000, websuche: true });
+    antwort = await b.ki.text({ prompt: buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), maxTokens: 4000, websuche: true });
   } catch (e) {
     return kiFehler(e, b.rolle);
   }
   try {
     const liste = ohneEszett(parseTopics(extractJson(antwort)));
-    await u.daten.themenSpeichern(branche, woche, liste, false);
-    return { status: 200, body: { themen: liste, stand: woche, ohneSuche: false } };
+    if (!fokus) await u.daten.themenSpeichern(branche, woche, liste, false);
+    return { status: 200, body: { themen: liste, stand: woche, ohneSuche: false, fokus } };
   } catch {
     return UNLESBAR();
   }
