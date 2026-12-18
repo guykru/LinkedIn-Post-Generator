@@ -1,0 +1,70 @@
+// Ersatz für die Claude-Laufzeit (window.claude), wenn die Seite auf einem eigenen Server läuft.
+(() => {
+  const fehler = (code, message) => Object.assign(new Error(message), { code });
+
+  async function sample(prompt, { onText, webSearch, modelTier } = {}) {
+    let res;
+    try {
+      res = await fetch('api/sample', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, webSearch: !!webSearch, modelTier }) });
+    } catch { throw fehler('keine_verbindung', 'Der Server ist nicht erreichbar. Läuft das Surface, und bist du im selben Netz?'); }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let rest = '', text = '';
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        rest += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        const zeilen = rest.split('\n');
+        rest = zeilen.pop();
+        for (const zeile of zeilen.filter(Boolean)) {
+          const o = JSON.parse(zeile);
+          if (o.error) throw fehler(o.error.code, o.error.message);
+          if (o.delta) { text += o.delta; if (onText) onText({ text }); }
+          if (typeof o.text === 'string') return { text: o.text };
+        }
+        if (done) break;
+      }
+    } catch (e) { if (e.code) throw e; }
+    throw fehler('unterbrochen', 'Die Verbindung zum Server wurde unterbrochen. Versuche es noch einmal.');
+  }
+  sample.limits = async () => ({ webSearch: true });
+
+  async function schluessel(method, body) {
+    let o;
+    try {
+      const res = await fetch('api/schluessel', { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+      o = await res.json();
+    } catch { throw fehler('keine_verbindung', 'Der Server ist nicht erreichbar.'); }
+    if (o.error) throw fehler(o.error.code, o.error.message);
+    return o;
+  }
+  // Gibt es nur beim Betrieb auf dem eigenen Server. Der Schlüssel selbst kommt nie zurück in den Browser.
+  const einstellungen = {
+    status: () => schluessel('GET'),
+    speichern: (wert) => schluessel('PUT', { schluessel: wert }),
+    entfernen: () => schluessel('DELETE'),
+  };
+
+  const downloads = {
+    async save({ filename, data }) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(data); a.download = filename; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+    },
+  };
+
+  // Über http gibt der Browser die Zwischenablage nicht frei, deshalb der ältere Weg über ein Textfeld.
+  if (!navigator.clipboard) {
+    Object.defineProperty(navigator, 'clipboard', { value: { async writeText(text) {
+      const feld = document.createElement('textarea');
+      feld.value = text; feld.style.position = 'fixed'; feld.style.opacity = '0';
+      document.body.append(feld); feld.select();
+      const ok = document.execCommand('copy');
+      feld.remove();
+      if (!ok) throw new Error('Kopieren nicht möglich');
+    } } });
+  }
+
+  const angebot = { sample, downloads };
+  window.claude = { einstellungen, use: async (name) => angebot[name] || null };
+})();

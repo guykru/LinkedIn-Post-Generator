@@ -1,0 +1,23 @@
+name: linkedin-post-generator
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8090}:8080"
+      # Einstellungen mit dem API-Schlüssel: nie ohne 127.0.0.1 freigeben, sonst kann ihn jeder im Netz ändern
+      - "127.0.0.1:${PORT_EINSTELLUNGEN:-8091}:8081"
+    volumes:
+      - daten:/data
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      HOSTS: ${HOSTS:-surface-laptop,surface-laptop.local}
+      MAX_PRO_STUNDE: ${MAX_PRO_STUNDE:-60}
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m
+volumes:
+  daten:

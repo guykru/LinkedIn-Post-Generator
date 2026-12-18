@@ -3,6 +3,9 @@ import * as L from './logic.js';
 
 const MODEL = 'claude-fable-5-2';
 const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['profil', 'Firmenprofil']];
+// Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
+const SERVER = (window.claude && window.claude.einstellungen) || null;
+if (SERVER) VIEWS.push(['einstellungen', 'Einstellungen']);
 const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Neu schreiben'];
 
 const state = {
@@ -13,6 +16,7 @@ const state = {
   themen: null, themenStand: '', themenOhneSuche: false, meinung: {},
   profil: { was: '', wen: '', tabu: '' }, stil: '',
   drafts: [],
+  schluessel: null,
 };
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
@@ -208,6 +212,28 @@ async function copyPost(btn) {
   render();
 }
 
+// ---------- Einstellungen (nur eigener Server) ----------
+async function ladeEinstellungen() {
+  try { state.schluessel = await SERVER.status(); } catch (e) { err = fail(e); }
+  // Nicht neu zeichnen, während jemand tippt
+  const feld = document.getElementById('schluessel');
+  if (state.view === 'einstellungen' && !(feld && feld.value)) render();
+}
+function saveSchluessel() {
+  const wert = document.getElementById('schluessel').value.trim();
+  if (!wert) { err = 'Füg zuerst den Schlüssel ein.'; render(); return; }
+  run('Der Schlüssel wird geprüft', async () => {
+    state.schluessel = await SERVER.speichern(wert);
+    hint = 'Schlüssel geprüft und gespeichert. Du kannst jetzt Posts schreiben.';
+  });
+}
+function deleteSchluessel() {
+  run('Der Schlüssel wird entfernt', async () => {
+    state.schluessel = await SERVER.entfernen();
+    hint = 'Der gespeicherte Schlüssel ist entfernt.';
+  });
+}
+
 // ---------- Bild zum Post ----------
 const BILD = { size: 1200, pad: 96, bg: '#050705', glow: '#1a2a0c', green: '#8FDC3C', white: '#ffffff', font: '"Schibsted Grotesk", system-ui, sans-serif' };
 function drawX(ctx, x, y, s) { // das Knoten-X aus dem Logo, s = Kantenlänge
@@ -387,10 +413,27 @@ function viewProfil() {
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
+function viewEinstellungen() {
+  const s = state.schluessel;
+  const stand = { app: 'Ein Schlüssel ist hinterlegt.', env: 'Ein Schlüssel aus der Datei .env ist in Gebrauch.' };
+  return h('div', { class: 'col' },
+    h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, 'Damit Claude Posts schreiben kann, braucht die App einen Anthropic-API-Schlüssel. Die Aufrufe werden über dein Anthropic-Konto abgerechnet.')),
+    s ? h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
+      h('p', { class: 'small' }, stand[s.quelle] || 'Es ist noch kein Schlüssel hinterlegt.'),
+      s.aenderbar ? [
+        h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
+          h('input', { type: 'password', id: 'schluessel', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') saveSchluessel(); } })),
+        h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
+          s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
+      ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')) : null,
+    statusBlock());
+}
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
   $storage.textContent = store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
-  const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil }[state.view] || viewNeu;
+  const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(view());
   redrawBild();
 }
@@ -408,6 +451,7 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
+  if (SERVER) ladeEinstellungen();
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));
