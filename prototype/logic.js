@@ -362,7 +362,7 @@ export function mitNeuemHook(text, hook) {
   return zeilen.slice(i).join('\n');
 }
 
-export function buildHookPrompt({ text, profil, einstellungen }) {
+export function buildHookPrompt({ text, profil, einstellungen, vorher }) {
   return [
     'Du bist ein strenger Redaktor für LinkedIn. Beurteile nur den Einstieg dieses Posts: die erste Zeile.',
     'Auf LinkedIn sieht man zuerst nur sie. Sie entscheidet, ob jemand auf «mehr anzeigen» klickt.',
@@ -370,6 +370,9 @@ export function buildHookPrompt({ text, profil, einstellungen }) {
     'Schlage dann drei stärkere Einstiege vor, die die erste Zeile ersetzen können. Jeder höchstens 140 Zeichen, jeder mit einem anderen Mittel:',
     'eine konkrete Szene, eine überraschende Beobachtung, eine klare These. Sie müssen zum Rest des Posts passen, der unverändert bleibt.',
     'Die Vorschläge dürfen nur Angaben verwenden, die schon im Post stehen. Keine Übertreibung, kein Köder, der im Post nicht eingelöst wird.',
+    'Jeder Vorschlag muss genau die Schwäche beheben, die du im Urteil nennst: Fehlt Spannung, ein Problem oder das Thema, dann muss es im Vorschlag erkennbar sein.',
+    'Gib jedem Vorschlag eine eigene Note nach demselben Massstab wie der ersten Zeile: die Note, die der Post mit diesem Einstieg bekäme. Sei dabei genauso streng, ein Vorschlag ist nicht automatisch besser.',
+    'Nenne nur Vorschläge, die nach diesem Massstab mindestens einen Punkt besser sind als die jetzige erste Zeile. Prüfe jeden so, als stünde er schon im Post. Wäre er nicht besser, schreib ihn neu, bevor du antwortest.',
     '',
     profilBlock(profil),
     '',
@@ -379,22 +382,48 @@ export function buildHookPrompt({ text, profil, einstellungen }) {
     '',
     NATUERLICH,
     '',
+    vorher && vorher.satz ? `Du hast diesen Post schon einmal bewertet. Damals lautete die erste Zeile so und bekam die Note ${vorher.note}:\n<frueher>\n${clip(vorher.satz)}\n${clip(vorher.urteil || '')}\n</frueher>\nVerwende denselben Massstab. Ist die neue erste Zeile besser als die frühere, muss ihre Note höher sein, ist sie schwächer, tiefer.\n` : null,
     `Die erste Zeile:\n<hook>\n${clip(hookVon(text))}\n</hook>`,
     '',
     `Der ganze Post:\n<post>\n${clip(text)}\n</post>`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"note": 7, "urteil": "ein Satz", "vorschlaege": ["Einstieg 1", "Einstieg 2", "Einstieg 3"]}',
+    '{"note": 7, "urteil": "ein Satz", "vorschlaege": [{"text": "Einstieg 1", "note": 8}, {"text": "Einstieg 2", "note": 8}, {"text": "Einstieg 3", "note": 9}]}',
   ].join('\n');
 }
 
+const hookNote = (wert) => {
+  const n = typeof wert === 'boolean' || wert === null || wert === undefined || wert === '' ? NaN : Number(wert);
+  return Number.isFinite(n) ? Math.min(10, Math.max(1, Math.round(n))) : null;
+};
+// Ein Vorschlag ist ein Text mit eigener Note. Ältere Entwürfe haben nur den Text gespeichert.
+export function hookVorschlag(v) {
+  if (typeof v === 'string') return { text: v.trim(), note: null };
+  if (v && typeof v === 'object' && typeof v.text === 'string') return { text: v.text.trim(), note: hookNote(v.note) };
+  return { text: '', note: null };
+}
 export function parseHook(value) {
   if (!value || typeof value !== 'object') throw new Error('Die Antwort enthielt keine Bewertung.');
-  const n = typeof value.note === 'boolean' || value.note === null || value.note === '' ? NaN : Number(value.note);
-  if (!Number.isFinite(n)) throw new Error('Die Antwort enthielt keine Note.');
-  const vorschlaege = (Array.isArray(value.vorschlaege) ? value.vorschlaege : []).filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()).slice(0, 3);
+  const note = hookNote(value.note);
+  if (note === null) throw new Error('Die Antwort enthielt keine Note.');
+  const vorschlaege = (Array.isArray(value.vorschlaege) ? value.vorschlaege : []).map(hookVorschlag).filter((v) => v.text).slice(0, 3);
   if (!vorschlaege.length) throw new Error('Die Antwort enthielt keine Vorschläge.');
-  return { note: Math.min(10, Math.max(1, Math.round(n))), urteil: typeof value.urteil === 'string' ? value.urteil.trim() : '', vorschlaege };
+  return { note, urteil: typeof value.urteil === 'string' ? value.urteil.trim() : '', vorschlaege };
+}
+// Nach «Übernehmen»: Die Note des gewählten Satzes wird zur Note des Posts. Ohne Note wird die Bewertung verworfen.
+export function nachHookWechsel(hook, text, alterSatz) {
+  if (!hook || !Array.isArray(hook.vorschlaege)) return null;
+  const alle = hook.vorschlaege.map(hookVorschlag);
+  const gewaehlt = alle.find((v) => v.text === text);
+  if (!gewaehlt || gewaehlt.note === null) return null;
+  const neu = { note: gewaehlt.note, urteil: '', vorschlaege: alle.filter((v) => v !== gewaehlt), uebernommen: true };
+  if (alterSatz) neu.vorher = { satz: alterSatz, note: hook.note, urteil: hook.urteil || '' };
+  return neu;
+}
+// Gezeigt werden nur Einstiege, die über der jetzigen Note liegen. Vorschläge ohne Note stammen aus älteren Entwürfen.
+export function bessereVorschlaege(hook) {
+  if (!hook || !Array.isArray(hook.vorschlaege)) return [];
+  return hook.vorschlaege.map(hookVorschlag).filter((v) => v.text && (v.note === null || v.note > hook.note)).sort((a, b) => (b.note || 0) - (a.note || 0));
 }
 
 // ---------- Karussell ----------

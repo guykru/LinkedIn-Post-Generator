@@ -283,14 +283,14 @@ function hookCheck() {
   const r = state.result; if (!r) return;
   const v = r.varianten[state.v];
   run('Claude prüft den ersten Satz', async () => {
-    v.hook = L.parseHook(await askJson(L.buildHookPrompt({ text: v.text, profil: state.profil, einstellungen: state.e }), { modelTier: 'default' }));
+    v.hook = L.parseHook(await askJson(L.buildHookPrompt({ text: v.text, profil: state.profil, einstellungen: state.e, vorher: v.hook && v.hook.vorher }), { modelTier: 'default' }));
     await saveDraft(r);
   });
 }
 function nimmHook(vorschlag) {
   const r = state.result; const v = r.varianten[state.v];
-  v.text = L.mitNeuemHook(v.text, vorschlag); v.hook = null;
-  hint = 'Neuer Einstieg übernommen. Lies den Übergang zum zweiten Satz einmal gegen.';
+  v.hook = L.nachHookWechsel(v.hook, vorschlag, L.hookVon(v.text)); v.text = L.mitNeuemHook(v.text, vorschlag);
+  hint = 'Neuer Einstieg übernommen' + (v.hook ? ', der Post steht jetzt bei ' + v.hook.note + ' von 10' : '') + '. Lies den Übergang zum zweiten Satz einmal gegen.';
   saveDraft(r); render();
 }
 function karussell() {
@@ -678,16 +678,21 @@ function viewResult() {
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.f.notiz = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
 }
 function hookKarte(v) {
-  const k = v.hook;
+  const k = v.hook; const vor = L.bessereVorschlaege(k);
   return h('div', { class: 'card hook' },
     h('div', { class: 'note' },
       h('div', { class: 'zahl', role: 'img', 'aria-label': 'Note ' + k.note + ' von 10' }, String(k.note), h('span', null, ' / 10')),
       h('div', { class: 'knoten', 'aria-hidden': 'true' }, Array.from({ length: 10 }, (_, i) => h('span', { class: i < k.note ? 'an' : null }))),
       h('div', null, h('h2', null, 'Dein erster Satz'), h('p', { class: 'small' }, '«' + L.hookVon(v.text) + '»'))),
     k.urteil ? h('p', null, k.urteil) : null,
-    h('p', { class: 'dim' }, 'Stärkere Einstiege. Ein Klick ersetzt nur die erste Zeile, der Rest bleibt.'),
-    h('ul', { class: 'vorschlaege' }, k.vorschlaege.map((s) => h('li', null, h('p', null, s),
-      h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => nimmHook(s) }, 'Übernehmen')))));
+    k.uebernommen ? h('p', { class: 'small' }, 'Das ist die Note, die Claude diesem Einstieg vorab gegeben hat. «Ersten Satz neu prüfen» bewertet ihn frisch.') : null,
+    vor.length ? h('p', { class: 'dim' }, k.uebernommen ? 'Diese Vorschläge lägen noch höher. Ein Klick ersetzt nur die erste Zeile, der Rest bleibt.' : 'Stärkere Einstiege mit der Note, die der Post damit bekäme. Ein Klick ersetzt nur die erste Zeile, der Rest bleibt.') : null,
+    !vor.length && !k.uebernommen ? h('p', { class: 'small' }, 'Claude hat keinen Einstieg gefunden, der klar besser wäre. Der Satz kann so bleiben.') : null,
+    vor.length ? h('ul', { class: 'vorschlaege' }, vor.map((s) => h('li', null,
+      s.note === null ? null : h('span', { class: 'punkte' + (s.note > k.note ? ' mehr' : ''), role: 'img', 'aria-label': 'Note ' + s.note + ' von 10' + (s.note > k.note ? ', ' + (s.note - k.note) + ' mehr als jetzt' : '') },
+        h('strong', null, String(s.note)), h('small', null, s.note > k.note ? '+' + (s.note - k.note) : s.note < k.note ? String(s.note - k.note) : '±0')),
+      h('p', null, s.text),
+      h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => nimmHook(s.text) }, 'Übernehmen')))) : null);
 }
 function karussellKarte(r, v) {
   const n = v.folien.length;
