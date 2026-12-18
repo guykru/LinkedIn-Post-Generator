@@ -1,61 +1,56 @@
-// Machbarkeitstest (Task 1 im Bauplan Stufe 1b): prüft im eigenen Mandanten, ob Claude, OneDrive und die Schrift erreichbar sind.
+// LinkedIn Post Generator als SharePoint-Webpart und persönliche Teams-App.
+// Zeichnet die Oberfläche aus prototype/ und setzt vorher die Laufzeit für Microsoft 365 ein:
+// Claude mit dem Schlüssel der Person, Daten im App-Ordner ihres OneDrive.
 import { Version } from '@microsoft/sp-core-library';
 import { BaseClientSideWebPart } from '@microsoft/sp-webpart-base';
+import type { MSGraphClientV3 } from '@microsoft/sp-http';
+import Anthropic from '@anthropic-ai/sdk';
+import { HUELLE, STIL } from '../../oberflaeche/huelle.js';
+import { oeffneSpeicher } from '../../m365/speicher.js';
+import { baueLaufzeit } from '../../m365/laufzeit-m365.js';
+
+const SCHRIFT = 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap';
+
+// Graph liefert Dateiinhalte je nach Antwort als Objekt, Text oder Blob
+async function alsJson(wert: unknown): Promise<unknown> {
+  if (typeof Blob !== 'undefined' && wert instanceof Blob) return JSON.parse(await wert.text());
+  if (typeof wert === 'string') return JSON.parse(wert);
+  return wert;
+}
 
 export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<string, never>> {
+  private gestartet = false;
+
   public render(): void {
-    this.domElement.innerHTML = `
-      <div style="font-family:sans-serif;padding:16px;max-width:640px">
-        <h2>LinkedIn Post Generator: Machbarkeitstest</h2>
-        <p>Anthropic-API-Schlüssel (wird nicht gespeichert):</p>
-        <input type="password" data-id="schluessel" style="width:100%;padding:6px" autocomplete="off">
-        <p>
-          <button data-id="claude">Claude testen</button>
-          <button data-id="onedrive">OneDrive testen</button>
-          <button data-id="schrift">Schrift testen</button>
-        </p>
-        <pre data-id="ausgabe" style="white-space:pre-wrap;background:#f3f3f3;padding:8px"></pre>
-      </div>`;
-    const el = (id: string): HTMLElement => this.domElement.querySelector(`[data-id="${id}"]`) as HTMLElement;
-    const melde = (text: string): void => { el('ausgabe').textContent += text + '\n'; };
-    el('claude').addEventListener('click', () => { this.testeClaude((el('schluessel') as HTMLInputElement).value.trim()).then(melde, (e) => melde('Claude: FEHLER ' + String(e))); });
-    el('onedrive').addEventListener('click', () => { this.testeOneDrive().then(melde, (e) => melde('OneDrive: FEHLER ' + String(e && (e.statusCode || e.message) || e))); });
-    el('schrift').addEventListener('click', () => { this.testeSchrift().then(melde, (e) => melde('Schrift: FEHLER ' + String(e))); });
-  }
-
-  private async testeClaude(schluessel: string): Promise<string> {
-    if (!schluessel) return 'Claude: bitte zuerst den Schlüssel eingeben';
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': schluessel,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true',
-      },
-      body: JSON.stringify({ model: 'claude-fable-5-2', max_tokens: 50, messages: [{ role: 'user', content: 'Antworte nur mit: Verbindung steht' }] }),
+    if (this.gestartet) return;
+    this.gestartet = true;
+    if (!document.querySelector('link[data-post-generator]')) {
+      const link = document.createElement('link');
+      link.rel = 'stylesheet'; link.href = SCHRIFT; link.setAttribute('data-post-generator', '');
+      document.head.appendChild(link);
+      const stil = document.createElement('style');
+      stil.textContent = STIL;
+      document.head.appendChild(stil);
+    }
+    this.domElement.innerHTML = HUELLE;
+    this.starte().catch((e: Error) => {
+      this.domElement.textContent = 'Die App konnte nicht starten: ' + (e && e.message ? e.message : String(e));
     });
-    const o = await res.json();
-    return `Claude: Status ${res.status}, ${o.content ? o.content.map((b: { text?: string }) => b.text || '').join('') : JSON.stringify(o.error)}`;
   }
 
-  private async testeOneDrive(): Promise<string> {
-    const graph = await this.context.msGraphClientFactory.getClient('3');
-    const pfad = '/me/drive/special/approot:/linkedin-post-generator/test.json:/content';
-    const wert = { zeit: new Date().toISOString() };
-    await graph.api(pfad).put(JSON.stringify(wert));
-    const zurueck = await graph.api(pfad).get();
-    return 'OneDrive: geschrieben und gelesen ' + JSON.stringify(zurueck);
-  }
-
-  private async testeSchrift(): Promise<string> {
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;700&display=swap';
-    document.head.appendChild(link);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    await document.fonts.load('16px "Schibsted Grotesk"');
-    return 'Schrift: ' + (document.fonts.check('16px "Schibsted Grotesk"') ? 'geladen' : 'NICHT geladen');
+  private async starte(): Promise<void> {
+    const client: MSGraphClientV3 = await this.context.msGraphClientFactory.getClient('3');
+    const graph = {
+      get: async (url: string) => alsJson(await client.api(url).get()),
+      put: (url: string, body: string) => client.api(url).header('Content-Type', 'application/json').put(body),
+      delete: (url: string) => client.api(url).delete(),
+    };
+    const laufzeit = baueLaufzeit({
+      speicher: oeffneSpeicher(graph),
+      neuerClient: (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true }),
+    });
+    (window as unknown as { claude: unknown }).claude = laufzeit;
+    await import(/* webpackChunkName: "oberflaeche" */ '../../oberflaeche/app.js');
   }
 
   protected get dataVersion(): Version {

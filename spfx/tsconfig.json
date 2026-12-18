@@ -1,5 +1,12 @@
 {
   "extends": "./node_modules/@microsoft/spfx-web-build-rig/profiles/default/tsconfig-base.json",
+  "compilerOptions": {
+    // Die Oberfläche und die Laufzeit sind JavaScript-Module aus prototype/ bzw. src/m365/
+    "allowJs": true,
+    "target": "es2020",
+    "lib": ["dom", "es2023"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.js"],
   "watchOptions": {
     // Prevent the TypeScript watch program from re-triggering incremental builds
     // when the copilot-agent task regenerates its outputs (temp/copilot staging

@@ -23,8 +23,6 @@ const KOPF = {
   'referrer-policy': 'no-referrer',
   'cache-control': 'no-cache',
 };
-// Nur Microsoft Teams (Desktop, Web, Handy) darf die Startseite einbetten, wenn TEAMS=1 gesetzt ist
-const TEAMS_RAHMEN = "frame-ancestors 'self' https://teams.microsoft.com https://*.teams.microsoft.com https://*.cloud.microsoft https://*.office.com https://*.microsoft365.com";
 
 class Meldung extends Error {
   constructor(code, message, status = 502) { super(message); this.code = code; this.status = status; }
@@ -52,7 +50,7 @@ async function lies(req) {
 
 // Liefert zwei Server mit derselben App: «oeffentlich» fürs Netz und «verwaltung» nur für den Rechner selbst.
 // Nur über «verwaltung» lässt sich der Schlüssel ändern, weil die App keine Anmeldung hat und http nicht verschlüsselt.
-export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, daten = null, hosts = [], teams = false, maxProStunde = 60, log = console.error } = {}) {
+export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, daten = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
   const erlaubt = new Set(['localhost', ...hosts]);
   let aufrufe = [];
 
@@ -156,9 +154,7 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     const [datei, typ] = DATEIEN[pfad];
     let inhalt = await readFile(datei);
     if (pfad === '/') inhalt = String(inhalt).replace('<script type="module"', '<script src="laufzeit.js"></script>\n<script type="module"');
-    const kopf = { ...KOPF, 'content-type': typ };
-    if (pfad === '/' && teams && !lokal) kopf['content-security-policy'] = KOPF['content-security-policy'].replace("frame-ancestors 'none'", TEAMS_RAHMEN);
-    res.writeHead(200, kopf);
+    res.writeHead(200, { ...KOPF, 'content-type': typ });
     res.end(inhalt);
   }
 
