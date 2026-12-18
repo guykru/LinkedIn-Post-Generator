@@ -75,3 +75,13 @@ test('Einstellungen werden bereinigt gespeichert: Unbekanntes fällt weg, Kaputt
     for (const w of [null, [], 'x']) assert.equal((await ruf(a, 'PUT', E, w)).status, 400, JSON.stringify(w));
   } finally { await s.stopp(); }
 }));
+
+test('die Gründlichkeit gilt für alle Geräte und nimmt nur bekannte Stufen an', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a, b] = s.adressen;
+  try {
+    for (const g of ['Hoch', 'Niedrig', 'Mittel']) assert.equal((await ruf(a, 'PUT', 'einstellungen/ki', { gruendlichkeit: g })).status, 200, g);
+    assert.deepEqual((await ruf(b, 'GET', 'einstellungen/ki')).json.wert, { gruendlichkeit: 'Mittel' });
+    for (const w of [null, {}, { gruendlichkeit: 'max' }, { gruendlichkeit: 5 }, { gruendlichkeit: 'Hoch', mehr: 'x' }]) assert.equal((await ruf(a, 'PUT', 'einstellungen/ki', w)).status, 400, JSON.stringify(w));
+  } finally { await s.stopp(); }
+}));

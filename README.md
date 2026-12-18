@@ -17,7 +17,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
-- **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner.
+- **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
 - **Web-App für die Firma (im Bau):** Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatslimit pro Person, Entwürfe und Stilvorlage pro Person, Mitglieder einladen.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
@@ -33,6 +33,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Datum | Was ist neu |
 | --- | --- |
 | 18.12.2026 | Hook-Check für den ersten Satz, Karussell-PDF aus jedem Post, Einstellungen für Emojis, Hashtags und feste Schlusszeile |
+| 18.12.2026 | Beim Betrieb mit Docker: Gründlichkeit von Claude unter «Einstellungen» wählbar, Standard ist Hoch |
 | 18.12.2026 | Beim Betrieb mit Docker: Firmenprofil und Entwürfe liegen zentral auf dem Server, alle Geräte sehen dieselben Daten |
 | 18.12.2026 | Beim Betrieb mit Docker: laufende und neueste Version unter «Einstellungen», mit Update-Knopf |
 | 18.12.2026 | Neue Gestaltung für Prototyp und Web-App: ruhigere Schrift, gruppierte Eingaben, schmale Seitenleiste, bessere Darstellung auf dem Handy |
@@ -64,11 +65,12 @@ Die App läuft auch ausserhalb von Claude, auf einem eigenen Rechner mit Docker.
 docker compose up -d --build --wait
 ```
 
-![Einstellungen: Vorgaben, Emojis, Hashtags, Schlusszeile und API-Schlüssel](docs/images/einstellungen.png)
+![Einstellungen: Schreibvorgaben, API-Schlüssel, Gründlichkeit und Version](docs/images/einstellungen.png)
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
 - **Kosten:** Jeder KI-Aufruf wird über das Anthropic-Konto abgerechnet. `MAX_PRO_STUNDE` begrenzt die Aufrufe (Vorgabe 60). Setze zusätzlich ein Ausgabenlimit in der Anthropic Console.
+- **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
 - **Zugriff:** Es gibt keine Anmeldung. Wer im selben Netz ist, kann die App benutzen. Nicht ins Internet freigeben.
 - **Speicher:** Profil, Stilvorlage, Einstellungen und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 

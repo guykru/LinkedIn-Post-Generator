@@ -226,3 +226,9 @@ test('baueBilderPdf baut ein PDF mit einer Seite je Bild und stimmigem Verzeichn
   zeilen.slice(1).forEach((z, i) => assert.ok(s.slice(Number(z.slice(0, 10))).startsWith((i + 1) + ' 0 obj'), 'Objekt ' + (i + 1)));
   assert.throws(() => L.baueBilderPdf([]));
 });
+
+test('Gründlichkeit: Standard ist Hoch, Unbekanntes fällt darauf zurück', () => {
+  assert.deepEqual(L.GRUENDLICHKEIT, ['Hoch', 'Mittel', 'Niedrig']);
+  assert.deepEqual(L.GRUENDLICHKEIT.map(L.modelTierFuer), ['complex', 'default', 'quick']);
+  for (const x of [undefined, null, '', 'hoch', 'constructor', 5]) assert.equal(L.modelTierFuer(x), 'complex', String(x));
+});
