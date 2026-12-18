@@ -55,6 +55,9 @@ export const SPRACHEN = ['Deutsch', 'Englisch', 'Beides'];
 export const ANREDEN = ['Du', 'Sie'];
 export const LOGO_POSITIONEN = ['oben links', 'oben rechts', 'unten links', 'unten rechts'];
 export const BILD_SCHRIFTEN = ['Schibsted Grotesk', 'Serif', 'Mono'];
+export const KONTAKTWEGE = ['Kommentar-Stichwort', 'Direktnachricht', 'Buchungslink', 'E-Mail'];
+export const ZIELE = ['Sichtbarkeit', 'Anfragen gewinnen'];
+const langtext = (max) => ({ vorgabe: '', norm: (w) => (typeof w === 'string' ? ohneEszett(w).replace(/\r/g, '').trim().slice(0, max) : '') });
 const FELDER = {
   ton: wahl(TOENE, 'Fachlich'),
   laenge: wahl(LAENGEN, 'Mittel'),
@@ -71,6 +74,11 @@ const FELDER = {
   bildGrund: farbe('#050705'),
   bildLogo: wahl(LOGO_POSITIONEN, 'oben links'),
   bildSchrift: wahl(BILD_SCHRIFTEN, 'Schibsted Grotesk'),
+  serien: langtext(600),
+  angebote: langtext(800),
+  kontaktweg: wahl(KONTAKTWEGE, 'Kommentar-Stichwort'),
+  kontaktStichwort: kurztext(20),
+  kontaktAdresse: kurztext(200),
 };
 export const VORGABE_EINSTELLUNGEN = Object.freeze(Object.fromEntries(Object.entries(FELDER).map(([k, f]) => [k, f.vorgabe])));
 
@@ -111,7 +119,7 @@ function spracheZeile(e) {
   return `- Schreibe auf Deutsch, ${deutsch}.`;
 }
 
-function handwerk(einstellungen) {
+function handwerk(einstellungen, anfragen = false) {
   const e = normEinstellungen(einstellungen);
   const fest = hashtagListe(e.hashtagsFest).slice(0, e.hashtagZahl);
   const hashtags = e.hashtagZahl === 0 ? 'Keine Hashtags.'
@@ -124,7 +132,7 @@ function handwerk(einstellungen) {
     '- Keine Werbefloskeln wie „Gamechanger“, „in der heutigen schnelllebigen Welt“, „Lass uns vernetzen“.',
     '- Schweizer Rechtschreibung: Verwende nie das Zeichen Eszett, schreibe immer „ss“ (heisst, gross, Strasse).',
     spracheZeile(e),
-    '- Ende mit einer echten Frage oder einem klaren Schlusssatz, nicht mit einem Verkaufsaufruf.',
+    anfragen ? '- Ende mit dem einen Aufruf, der unter «Ziel dieses Posts» beschrieben ist, und mit nichts sonst.' : '- Ende mit einer echten Frage oder einem klaren Schlusssatz, nicht mit einem Verkaufsaufruf.',
     ...(e.verboten ? [`- Diese Wörter und Wendungen kommen nie vor: ${begriffe(e.verboten).join(', ')}.`] : []),
     ...(e.lieblinge ? [`- Diese Begriffe verwendet die Firma gern. Nutze sie, wo sie von selbst passen, nie erzwungen: ${begriffe(e.lieblinge).join(', ')}.`] : []),
     ...(e.signatur ? [`- Nach diesem Schluss folgt als eigene Zeile, vor den Hashtags, genau diese feste Zeile der Firma: «${e.signatur}». Ändere sie nicht.`] : []),
@@ -197,7 +205,38 @@ export function parseQuestions(value) {
   return fragen;
 }
 
-export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil, antworten, thema, meinung, einstellungen }) {
+const zeilenListe = (text, max) => [...new Set(String(text ?? '').split('\n').map((z) => z.trim()).filter(Boolean))].slice(0, max);
+export const serienListe = (text) => zeilenListe(text, 8);
+export const angebotListe = (text) => zeilenListe(text, 8);
+
+export function naechsteFolge(entwuerfe, name) {
+  return 1 + Math.max(0, ...(entwuerfe || []).filter((d) => d && d.serie && d.serie.name === name).map((d) => Number(d.serie.nr) || 0));
+}
+
+// Das Wort, das Leser in die Kommentare schreiben. Immer in Grossbuchstaben, ohne Sonderzeichen.
+export function kontaktStichwort(einstellungen) {
+  return String((einstellungen && einstellungen.kontaktStichwort) || '').replace(/[^\p{L}\p{N}]/gu, '').toUpperCase() || 'INFO';
+}
+
+function kontaktAufruf(e) {
+  if (e.kontaktweg === 'Direktnachricht') return 'Wer das Angebot möchte, schreibt dem Autor eine Direktnachricht auf LinkedIn.';
+  if (e.kontaktweg === 'Buchungslink' && e.kontaktAdresse) return `Wer das Angebot möchte, bucht über diesen Link, der unverändert als eigene Zeile im Post steht: ${e.kontaktAdresse}`;
+  if (e.kontaktweg === 'E-Mail' && e.kontaktAdresse) return `Wer das Angebot möchte, schreibt an diese Adresse, die unverändert im Post steht: ${e.kontaktAdresse}`;
+  return `Wer das Angebot möchte, schreibt das Wort «${kontaktStichwort(e)}» in die Kommentare und bekommt es danach per Nachricht. Nenne das Wort genau so, in Grossbuchstaben.`;
+}
+
+function zielBlock(angebot, einstellungen) {
+  return [
+    'Ziel dieses Posts: Anfragen gewinnen, ohne zu verkaufen.',
+    '- Aufbau: ein echtes Problem aus dem Alltag der Zielgruppe, dann ein Stück der Lösung, das für sich schon nützt, dann das Angebot als Abkürzung für alle, die mehr wollen.',
+    `- Das Angebot der Firma, wörtlich aus den Einstellungen: «${clip(angebot)}». Beschreibe es nur so weit, wie diese Worte es hergeben. Erfinde keinen Umfang, keinen Preis, keine Frist und keine Ergebnisse dazu.`,
+    `- ${kontaktAufruf(normEinstellungen(einstellungen))}`,
+    '- Genau ein Aufruf, am Schluss. Keine künstliche Knappheit („nur noch drei Plätze“), kein Druck, keine Versprechen. Der Ton bleibt der eines Technikers, der etwas Nützliches anbietet.',
+  ].join('\n');
+}
+
+export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil, antworten, thema, meinung, einstellungen, notiz, serie, beispiele, ziel, angebot }) {
+  const anfragen = ziel === 'Anfragen gewinnen' && !!clip(angebot);
   const parts = [
     'Du schreibst LinkedIn-Posts für einen Techniker, der seine Firma sichtbar machen will, ohne zu verkaufen.',
     'Schreibe drei Varianten desselben Posts. Sie unterscheiden sich deutlich im ersten Satz und im Aufbau:',
@@ -219,6 +258,11 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
       `- Quelle: ${clip(thema.quelle_titel) || 'nicht angegeben'}${url ? ' ' + url : ''}`,
       'Fasse die Nachricht in ein bis zwei Sätzen zusammen und zeige dann, was sie für Kunden der Firma praktisch bedeutet.');
     if (clip(meinung)) parts.push(`Meinung des Nutzers dazu, sie soll den Post tragen:\n<meinung>\n${clip(meinung)}\n</meinung>`);
+  } else if (clip(notiz)) {
+    parts.push('', 'Grundlage ist eine interne Notiz: ein Ticket, eine Störungsnotiz oder ein Changelog. Mach daraus eine Geschichte, die andere weiterbringt: die Ausgangslage, was getan wurde, was man daraus mitnimmt.',
+      'Vertraulich, ohne Ausnahme: Nenne nie Kundennamen, Personennamen, Rechnernamen, IP-Adressen, Ticketnummern, interne Systemnamen oder Mail-Adressen aus der Notiz. Schreibe „ein Kunde“ oder „ein Team“. Eine Branche nennst du nur, wenn sie in der Notiz steht und den Kunden nicht erkennbar macht.',
+      'Übersetze Abkürzungen und Fachkürzel in Sätze, die auch ein Geschäftsführer versteht. Nimm in die Prüfliste jede Angabe auf, an der man den Kunden erkennen könnte.',
+      `<notiz>\n${clip(notiz)}\n</notiz>`);
   } else {
     parts.push('', `Stichworte des Nutzers:\n<stichworte>\n${clip(stichworte)}\n</stichworte>`);
     const qa = (antworten || []).filter((a) => a && clip(a.antwort));
@@ -227,7 +271,16 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
       qa.forEach((a, i) => parts.push(`${i + 1}. Frage: ${clip(a.frage)}\n   Antwort: ${clip(a.antwort)}`));
     }
   }
-  parts.push('', EHRLICH, '', handwerk(einstellungen), '', NATUERLICH, '',
+  if (serie && clip(serie.name)) {
+    parts.push('', `Dieser Post gehört zur Serie «${clip(serie.name)}», Folge ${Number(serie.nr) || 1}. Eine Serie lebt vom Wiedererkennen: Halte den Aufbau schlicht und gleichbleibend, ein Gedanke pro Folge. Den Seriennamen und die Folge setzt die App aufs Bild, schreib sie nicht in den Text.`);
+  }
+  const gut = (beispiele || []).filter((b) => clip(b)).slice(0, 3);
+  if (gut.length) {
+    parts.push('', 'Diese früheren Posts des Nutzers sind bei den Lesern gut angekommen. Lerne daraus Länge, Aufbau und Art des Einstiegs. Übernimm keine Inhalte und keine Formulierungen:');
+    gut.forEach((b, i) => parts.push(`<beispiel nr="${i + 1}">\n${clip(b).slice(0, 1500)}\n</beispiel>`));
+  }
+  if (anfragen) parts.push('', zielBlock(angebot, einstellungen));
+  parts.push('', EHRLICH, '', handwerk(einstellungen, anfragen), '', NATUERLICH, '',
     'Zu jeder Variante gehört eine Bildzeile: die Kernaussage des Posts als Schlagzeile für ein Bild, höchstens 60 Zeichen, ohne Hashtags, ohne Anführungszeichen, ohne Punkt am Ende. Auch für sie gilt die Ehrlichkeitsregel.',
     'Erstelle zusätzlich eine Prüfliste: jede Zahl, jeder Name und jede Behauptung im Post, die der Nutzer vor dem Veröffentlichen prüfen sollte, je ein kurzer Satz. Nenne dabei, woher die Angabe stammt.',
     '',
@@ -516,4 +569,119 @@ export function findeKiMuster(text) {
     }
   }
   return funde;
+}
+
+// ---------- Vertrauliches in Posts aus Tickets ----------
+const VERTRAULICH = [
+  ['Mail-Adresse', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
+  ['IP-Adresse', /\b\d{1,3}(?:\.\d{1,3}){3}\b/g],
+  ['Interner Rechnername', /\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|intern|internal|corp)\b/gi],
+  ['Ticketnummer', /\b(?:[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
+];
+export function findeVertrauliches(text) {
+  let t = String(text ?? '');
+  const funde = [];
+  for (const [grund, muster] of VERTRAULICH) {
+    for (const m of t.matchAll(muster)) funde.push({ grund, stelle: m[0] });
+    t = t.replace(muster, ' ');
+  }
+  return funde;
+}
+
+// ---------- Redaktionskalender ----------
+const TAG = 86_400_000;
+const alsZeit = (datum) => Date.parse(datum + 'T00:00:00Z');
+const alsDatum = (zeit) => new Date(zeit).toISOString().slice(0, 10);
+export const GUTE_TAGE = [2, 3, 4]; // Dienstag bis Donnerstag
+export const istGuterTag = (datum) => GUTE_TAGE.includes(new Date(alsZeit(datum)).getUTCDay());
+
+// Die nächsten freien Tage von Dienstag bis Donnerstag nach «heute»
+export function naechsteTermine(heute, belegt, anzahl) {
+  const voll = new Set(belegt || []); const termine = [];
+  for (let t = alsZeit(heute) + TAG; termine.length < anzahl && t < alsZeit(heute) + 400 * TAG; t += TAG) {
+    const d = alsDatum(t);
+    if (istGuterTag(d) && !voll.has(d)) termine.push(d);
+  }
+  return termine;
+}
+
+export function kalenderWochen(heute, wochen) {
+  const t0 = alsZeit(heute); const montag = t0 - ((new Date(t0).getUTCDay() + 6) % 7) * TAG;
+  return Array.from({ length: wochen }, (_, w) => Array.from({ length: 7 }, (_, d) => alsDatum(montag + (w * 7 + d) * TAG)));
+}
+
+// Kalenderdatei mit einem Termin je geplantem Post um 8 Uhr Ortszeit und einer Erinnerung zum Termin
+export function baueIcs(termine, jetzt) {
+  const text = (t) => String(t ?? '').replace(/\s+/g, ' ').trim().replace(/([\\;,])/g, '\\$1');
+  const stempel = String(jetzt).replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//flexunite//LinkedIn Post Generator//DE'];
+  for (const t of termine || []) {
+    if (!t || !/^\d{4}-\d{2}-\d{2}$/.test(t.datum)) continue;
+    const tag = t.datum.replace(/-/g, '');
+    zeilen.push('BEGIN:VEVENT', `UID:${t.id}@linkedin-post-generator`, `DTSTAMP:${stempel}`, `DTSTART:${tag}T080000`, `DTEND:${tag}T081500`,
+      `SUMMARY:LinkedIn-Post: ${text(t.titel)}`, 'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:LinkedIn-Post veröffentlichen', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+  }
+  zeilen.push('END:VCALENDAR');
+  return zeilen.join('\r\n') + '\r\n';
+}
+
+// ---------- Kommentar-Helfer ----------
+export function buildReplyPrompt({ kommentar, post, profil, einstellungen }) {
+  const e = normEinstellungen(einstellungen);
+  const anfrage = e.kontaktweg === 'Kommentar-Stichwort' && !!e.angebote && clip(kommentar).toUpperCase().includes(kontaktStichwort(e));
+  return [
+    'Unter einem LinkedIn-Post des Nutzers steht ein Kommentar. Schlage drei Antworten vor, die der Nutzer selbst darunter schreiben kann.',
+    'Die drei unterscheiden sich deutlich: eine kurze, herzliche. Eine, die mit einer echten Rückfrage das Gespräch weiterführt. Eine, die fachlich auf den Inhalt eingeht.',
+    'Jede höchstens 300 Zeichen, ohne Hashtags, in der Sprache des Kommentars. Geh auf das ein, was wirklich im Kommentar steht. Bei Kritik: sachlich bleiben, zugeben, was stimmt, nicht rechtfertigen.',
+    'Keine Verkaufsantwort. Behaupte nichts über die Firma oder ihre Kunden, das nicht im Post oder im Firmenprofil steht.',
+    ...(anfrage ? [`Der Kommentar enthält das Stichwort «${kontaktStichwort(e)}»: Diese Person möchte das Angebot «${angebotListe(e.angebote)[0]}». Die Antworten bestätigen kurz, dass es per Nachricht kommt. Schreibe zusätzlich die Direktnachricht dazu: persönlich, höchstens 500 Zeichen, ohne Verkaufsdruck, mit einem Platzhalter [Link oder Anhang] für das, was der Nutzer mitschickt.`] : []),
+    '',
+    profilBlock(profil),
+    '',
+    EHRLICH,
+    '',
+    NATUERLICH,
+    '- Schweizer Rechtschreibung: nie Eszett, immer „ss“.',
+    '',
+    `Der Post des Nutzers:\n<post>\n${clip(post) || 'nicht angegeben'}\n</post>`,
+    '',
+    `Der Kommentar:\n<kommentar>\n${clip(kommentar)}\n</kommentar>`,
+    '',
+    'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
+    anfrage ? '{"antworten": [{"art": "zwei Wörter", "text": "Antwort"}, {"art": "...", "text": "..."}, {"art": "...", "text": "..."}], "nachricht": "Direktnachricht"}'
+      : '{"antworten": [{"art": "zwei Wörter", "text": "Antwort"}, {"art": "...", "text": "..."}, {"art": "...", "text": "..."}]}',
+  ].join('\n');
+}
+
+export function parseReplies(value) {
+  const list = value && Array.isArray(value.antworten) ? value.antworten : null;
+  if (!list) throw new Error('Die Antwort enthielt keine Vorschläge.');
+  const antworten = list.map((a, i) => ({ art: a && typeof a.art === 'string' && a.art.trim() ? a.art.trim() : `Antwort ${i + 1}`, text: a && typeof a.text === 'string' ? a.text.trim() : '' }))
+    .filter((a) => a.text).slice(0, 3);
+  if (!antworten.length) throw new Error('Die Antwort enthielt keine Vorschläge.');
+  return { antworten, nachricht: typeof value.nachricht === 'string' ? value.nachricht.trim() : '' };
+}
+
+// ---------- Lernkurve ----------
+const anzahl = (w) => { const n = Number(w); return Number.isFinite(n) && n > 0 ? n : 0; };
+// Ein Kommentar zählt dreifach: Er kostet Leser mehr Mühe als eine Reaktion und bringt mehr Reichweite.
+export function wirkung(ergebnis) {
+  return ergebnis ? anzahl(ergebnis.reaktionen) + 3 * anzahl(ergebnis.kommentare) : 0;
+}
+// Die Texte der Posts, die am besten gelaufen sind. Sie dienen neuen Posts als Vorbild.
+export function besteBeispiele(entwuerfe, wieViele) {
+  return (entwuerfe || []).filter((d) => d && Array.isArray(d.varianten) && wirkung(d.ergebnis) > 0)
+    .sort((a, b) => wirkung(b.ergebnis) - wirkung(a.ergebnis)).slice(0, wieViele)
+    .map((d) => (d.varianten[d.ergebnis.variante] || d.varianten[0]).text);
+}
+
+// ---------- In LinkedIn öffnen ----------
+// Öffnet das Beitragsfenster von LinkedIn. Der Text reist in der Adresse mit, solange sie nicht zu lang wird.
+export const LINKEDIN_URL_MAX = 8000;
+export function linkedinUrl(text) {
+  const basis = 'https://www.linkedin.com/feed/?shareActive=true';
+  const t = String(text || '').trim();
+  if (!t) return basis;
+  const url = basis + '&text=' + encodeURIComponent(t);
+  return url.length > LINKEDIN_URL_MAX ? basis : url;
 }

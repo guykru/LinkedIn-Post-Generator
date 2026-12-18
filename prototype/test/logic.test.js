@@ -318,3 +318,112 @@ test('findeKiMuster markiert verdächtige Stellen mit Grund und Fundstelle', () 
   assert.deepEqual(L.findeKiMuster('Am Montag um 7 Uhr klingelte kein Telefon. Wir hatten zwei Wochen vorher geprobt.'), []);
   assert.deepEqual(L.findeKiMuster(null), []);
 });
+
+// ---------- Aus Ticket oder Notiz ----------
+const basis = { ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [] };
+test('buildPostPrompt macht aus einer Notiz eine Geschichte ohne Namen und Kennungen', () => {
+  const p = L.buildPostPrompt({ ...basis, notiz: 'INC-4711: srv-ctx01 bei Muster AG, Profil defekt, FSLogix neu aufgebaut' });
+  for (const s of ['INC-4711', '<notiz>', 'Kundennamen', 'Ticketnummern', 'Erfinde keine']) assert.ok(p.includes(s), s);
+  assert.ok(!p.includes('<stichworte>'));
+});
+
+test('findeVertrauliches meldet IP-Adressen, Ticketnummern, Rechnernamen und Mail-Adressen', () => {
+  const r = L.findeVertrauliches('Ticket INC-4711 auf srv-ctx01.muster.local (10.0.12.5), Kontakt hans@muster.ch. Sonst ruhig.');
+  assert.deepEqual(r.map((x) => x.stelle).sort(), ['10.0.12.5', 'INC-4711', 'hans@muster.ch', 'srv-ctx01.muster.local']);
+  assert.ok(r.every((x) => x.grund));
+  assert.deepEqual(L.findeVertrauliches('Am Montag um 7.30 Uhr lief alles. Version 2.1 ist da, mehr auf flexunite.ch'), []);
+});
+
+// ---------- Serien ----------
+test('Serien: Liste aus den Einstellungen, nächste Folge aus den Entwürfen, Hinweis im Auftrag', () => {
+  assert.deepEqual(L.serienListe(' Tech-Tipp der Woche \n\nAus dem Maschinenraum\nTech-Tipp der Woche'), ['Tech-Tipp der Woche', 'Aus dem Maschinenraum']);
+  const entwuerfe = [{ serie: { name: 'Tech-Tipp der Woche', nr: 2 } }, { serie: { name: 'Tech-Tipp der Woche', nr: 5 } }, { serie: { name: 'Anderes', nr: 9 } }, {}];
+  assert.equal(L.naechsteFolge(entwuerfe, 'Tech-Tipp der Woche'), 6);
+  assert.equal(L.naechsteFolge(entwuerfe, 'Neu'), 1);
+  const p = L.buildPostPrompt({ ...basis, stichworte: 'x', serie: { name: 'Tech-Tipp der Woche', nr: 6 } });
+  assert.ok(p.includes('Serie «Tech-Tipp der Woche»') && p.includes('Folge 6'));
+  assert.ok(!L.buildPostPrompt({ ...basis, stichworte: 'x' }).includes('Serie «'));
+});
+
+// ---------- Redaktionskalender ----------
+test('naechsteTermine schlägt freie Tage von Dienstag bis Donnerstag vor', () => {
+  // Der 18.12.2026 ist ein Freitag
+  assert.deepEqual(L.naechsteTermine('2026-12-18', [], 4), ['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-29']);
+  assert.deepEqual(L.naechsteTermine('2026-12-18', ['2026-12-22', '2026-12-24'], 2), ['2026-12-23', '2026-12-29']);
+  // Heute zählt nicht mehr, auch an einem Dienstag
+  assert.deepEqual(L.naechsteTermine('2026-12-22', [], 1), ['2026-12-23']);
+});
+
+test('kalenderWochen liefert ganze Wochen ab dem Montag der laufenden Woche', () => {
+  const w = L.kalenderWochen('2026-12-18', 3);
+  assert.equal(w.length, 3);
+  assert.deepEqual(w[0], ['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-19', '2026-12-20']);
+  assert.equal(w[2][6], '2027-01-03');
+});
+
+test('baueIcs erzeugt Termine um 8 Uhr mit Erinnerung und entschärft Sonderzeichen', () => {
+  const ics = L.baueIcs([{ id: 'e1', datum: '2026-12-22', titel: 'Citrix; Migration, Teil 1\nZeile' }, { id: 'e2', datum: 'kaputt', titel: 'x' }], '2026-12-18T12:00:00Z');
+  assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 1);
+  for (const s of ['DTSTART:20261222T080000', 'DTEND:20261222T081500', 'UID:e1@linkedin-post-generator', 'BEGIN:VALARM', 'TRIGGER:PT0M', 'SUMMARY:LinkedIn-Post: Citrix\\; Migration\\, Teil 1 Zeile', 'DTSTAMP:20261218T120000Z']) assert.ok(ics.includes(s), s);
+});
+
+// ---------- Kommentar-Helfer ----------
+test('buildReplyPrompt enthält Kommentar, Post und Ehrlichkeitsregel, parseReplies prüft die Antworten', () => {
+  const p = L.buildReplyPrompt({ kommentar: 'TOLLERKOMMENTAR', post: 'MEINPOST', profil });
+  for (const s of ['TOLLERKOMMENTAR', 'MEINPOST', 'Erfinde keine', '"antworten"', 'disruptiv', 'wie ein Mensch']) assert.ok(p.includes(s), s);
+  const r = L.parseReplies({ antworten: [{ art: ' Kurz ', text: ' Danke dir! ' }, { text: 'Ohne Art' }, { art: 'Leer', text: '' }, 'kaputt', { art: 'D', text: 'd' }, { art: 'E', text: 'e' }], nachricht: ' Hallo, hier die Liste. ' });
+  assert.deepEqual(r.antworten, [{ art: 'Kurz', text: 'Danke dir!' }, { art: 'Antwort 2', text: 'Ohne Art' }, { art: 'D', text: 'd' }]);
+  assert.equal(r.nachricht, 'Hallo, hier die Liste.');
+  assert.equal(L.parseReplies({ antworten: [{ text: 'a' }] }).nachricht, '');
+  assert.throws(() => L.parseReplies({ antworten: [] }));
+  assert.throws(() => L.parseReplies(null));
+});
+
+// ---------- Lernkurve ----------
+test('besteBeispiele wählt die Posts mit der stärksten Wirkung und nimmt die gepostete Variante', () => {
+  const mk = (id, ergebnis, texte = ['A' + id, 'B' + id]) => ({ id, varianten: texte.map((text) => ({ text })), ergebnis });
+  const liste = [mk('1', { reaktionen: 10, kommentare: 1, variante: 0 }), mk('2', { reaktionen: 5, kommentare: 9, variante: 1 }), mk('3', null), mk('4', { reaktionen: 0, kommentare: 0 }), mk('5', { reaktionen: 40, kommentare: 0, variante: 7 })];
+  assert.deepEqual(L.besteBeispiele(liste, 2), ['A5', 'B2']);
+  assert.deepEqual(L.besteBeispiele([], 2), []);
+  assert.equal(L.wirkung({ reaktionen: 5, kommentare: 9 }), 32);
+  assert.equal(L.wirkung({ reaktionen: 'x' }), 0);
+  const p = L.buildPostPrompt({ ...basis, stichworte: 'x', beispiele: ['GUTERPOST'] });
+  assert.ok(p.includes('GUTERPOST') && p.includes('gut angekommen'));
+});
+
+// ---------- Anfragen gewinnen ----------
+test('Ziel «Anfragen gewinnen»: Angebot und Kontaktweg stehen im Auftrag, nichts wird dazuerfunden', () => {
+  const e = { angebote: 'Checkliste Citrix-Migration\n20 Minuten Kurz-Check', kontaktweg: 'Kommentar-Stichwort', kontaktStichwort: 'check' };
+  const p = L.buildPostPrompt({ ...basis, stichworte: 'x', ziel: 'Anfragen gewinnen', angebot: 'Checkliste Citrix-Migration', einstellungen: e });
+  for (const s of ['Anfragen gewinnen', 'Checkliste Citrix-Migration', '«CHECK»', 'Kommentare', 'künstliche Knappheit', 'Erfinde keine']) assert.ok(p.includes(s), s);
+  assert.ok(!p.includes('nicht mit einem Verkaufsaufruf'));
+  assert.ok(!p.includes('20 Minuten Kurz-Check'));
+  const link = L.buildPostPrompt({ ...basis, stichworte: 'x', ziel: 'Anfragen gewinnen', angebot: 'Kurz-Check', einstellungen: { kontaktweg: 'Buchungslink', kontaktAdresse: 'https://flexunite.ch/termin' } });
+  assert.ok(link.includes('https://flexunite.ch/termin'));
+  const ohne = L.buildPostPrompt({ ...basis, stichworte: 'x', einstellungen: e });
+  assert.ok(ohne.includes('nicht mit einem Verkaufsaufruf') && !ohne.includes('Checkliste'));
+  assert.deepEqual(L.angebotListe(e.angebote), ['Checkliste Citrix-Migration', '20 Minuten Kurz-Check']);
+  assert.equal(L.kontaktStichwort({ kontaktStichwort: '' }), 'INFO');
+  assert.equal(L.kontaktStichwort({ kontaktStichwort: 'check!' }), 'CHECK');
+});
+
+test('der Kommentar-Helfer schlägt eine Nachricht vor, wenn das Stichwort im Kommentar steht', () => {
+  const e = { angebote: 'Checkliste', kontaktweg: 'Kommentar-Stichwort', kontaktStichwort: 'CHECK' };
+  assert.ok(L.buildReplyPrompt({ kommentar: 'Check bitte!', post: 'x', profil: {}, einstellungen: e }).includes('"nachricht"'));
+  assert.ok(!L.buildReplyPrompt({ kommentar: 'Guter Post', post: 'x', profil: {}, einstellungen: e }).includes('"nachricht"'));
+});
+
+test('linkedinUrl öffnet das Beitragsfenster mit dem Text', () => {
+  const url = new URL(L.linkedinUrl('Hallo Welt & mehr\n#Citrix'));
+  assert.equal(url.origin + url.pathname, 'https://www.linkedin.com/feed/');
+  assert.equal(url.searchParams.get('shareActive'), 'true');
+  assert.equal(url.searchParams.get('text'), 'Hallo Welt & mehr\n#Citrix');
+});
+
+test('linkedinUrl lässt den Text weg, wenn die Adresse zu lang würde', () => {
+  const url = new URL(L.linkedinUrl('ä'.repeat(4000)));
+  assert.equal(url.searchParams.get('shareActive'), 'true');
+  assert.equal(url.searchParams.get('text'), null);
+  assert.equal(new URL(L.linkedinUrl('')).searchParams.get('text'), null);
+});
