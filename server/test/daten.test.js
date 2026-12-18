@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../server.js';
+import { oeffneDaten } from '../daten.js';
+
+const PROFIL = 'firma/profil', LISTE = 'data/users/lokal/lists/entwuerfe';
+const entwurf = (id, text = 'Hallo') => ({ id, erstellt: '2026-12-18T10:00:00Z', titel: 'T', varianten: [{ titel: 'V1', text }], pruefen: [] });
+
+async function mitServer(fn) {
+  const d = await mkdtemp(join(tmpdir(), 'lpg-'));
+  const datei = join(d, 'daten.db');
+  const starte = async () => {
+    const daten = oeffneDaten(datei);
+    const s = createApp({ daten, log() {} });
+    const adressen = [];
+    for (const srv of [s.oeffentlich, s.verwaltung]) { await new Promise((ok) => srv.listen(0, '127.0.0.1', ok)); adressen.push('http://127.0.0.1:' + srv.address().port); }
+    return { adressen, async stopp() { for (const srv of [s.oeffentlich, s.verwaltung]) { srv.closeAllConnections(); srv.close(); } daten.schliesse(); } };
+  };
+  try { await fn(starte); } finally { await rm(d, { recursive: true }); }
+}
+async function ruf(base, method, pfad, body, headers = {}) {
+  const res = await fetch(base + '/api/daten/' + pfad, { method, headers: { origin: base, ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: res.status, json: await res.json() };
+}
+
+test('was ein Gerät speichert, sieht das andere, auch nach einem Neustart', () => mitServer(async (starte) => {
+  let s = await starte();
+  const [a, b] = s.adressen;
+  assert.deepEqual((await ruf(a, 'GET', PROFIL)).json, { wert: null });
+  assert.equal((await ruf(a, 'PUT', PROFIL, { was: 'IT', wen: 'KMU', tabu: '' })).status, 200);
+  await ruf(a, 'PUT', LISTE + '/e1', entwurf('e1'));
+  await ruf(b, 'PUT', LISTE + '/e2', entwurf('e2'));
+  await ruf(b, 'PUT', LISTE + '/e1', entwurf('e1', 'Neu'));
+  await s.stopp();
+  s = await starte();
+  const [c] = s.adressen;
+  assert.deepEqual((await ruf(c, 'GET', PROFIL)).json.wert, { was: 'IT', wen: 'KMU', tabu: '' });
+  const liste = (await ruf(c, 'GET', LISTE)).json.werte;
+  assert.deepEqual(liste.map((x) => [x.id, x.varianten[0].text]).sort(), [['e1', 'Neu'], ['e2', 'Hallo']]);
+  await ruf(c, 'DELETE', LISTE + '/e1');
+  assert.deepEqual((await ruf(c, 'GET', LISTE)).json.werte.map((x) => x.id), ['e2']);
+  await s.stopp();
+}));
+
+test('unbekannte Pfade, kaputte Entwürfe und fremde Seiten werden abgewiesen', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a] = s.adressen;
+  try {
+    for (const p of ['firma/anderes', 'data/users/x/einstellungen', LISTE + '/../../x', LISTE + '/e%2f1']) assert.equal((await ruf(a, 'PUT', p, {})).status, 404, p);
+    for (const w of [null, [], 'x', { id: 'e1' }, entwurf('anders'), { ...entwurf('e1'), varianten: [] }, { ...entwurf('e1'), varianten: [{ text: 5 }] }, { ...entwurf('e1'), pruefen: null }]) assert.equal((await ruf(a, 'PUT', LISTE + '/e1', w)).status, 400, JSON.stringify(w));
+    assert.equal((await ruf(a, 'PUT', PROFIL, { was: 5 })).status, 400);
+    assert.equal((await ruf(a, 'PUT', PROFIL, { was: 'x' }, { origin: 'http://boese.example' })).status, 403);
+    assert.equal((await ruf(a, 'DELETE', PROFIL, undefined, { origin: 'http://boese.example' })).status, 403);
+    assert.equal((await ruf(a, 'PUT', LISTE, {})).status, 405);
+    assert.deepEqual((await ruf(a, 'GET', LISTE)).json.werte, []);
+  } finally { await s.stopp(); }
+}));

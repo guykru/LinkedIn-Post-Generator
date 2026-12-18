@@ -25,6 +25,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Beim Betrieb mit Docker: Firmenprofil und Entwürfe liegen zentral auf dem Server, alle Geräte sehen dieselben Daten |
 | 18.12.2026 | Beim Betrieb mit Docker: laufende und neueste Version unter «Einstellungen», mit Update-Knopf |
 | 18.12.2026 | Neue Gestaltung für Prototyp und Web-App: ruhigere Schrift, gruppierte Eingaben, schmale Seitenleiste, bessere Darstellung auf dem Handy |
 | 18.12.2026 | Web-App (Stufe 1a) gebaut: Anmeldung, Firmen mit Verwalter und Mitgliedern, verschlüsselter KI-Schlüssel pro Firma, Monatslimit pro Person, Auslieferung über Git. Noch nicht gehostet |
@@ -61,7 +62,7 @@ docker compose up -d --build --wait
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
 - **Kosten:** Jeder KI-Aufruf wird über das Anthropic-Konto abgerechnet. `MAX_PRO_STUNDE` begrenzt die Aufrufe (Vorgabe 60). Setze zusätzlich ein Ausgabenlimit in der Anthropic Console.
 - **Zugriff:** Es gibt keine Anmeldung. Wer im selben Netz ist, kann die App benutzen. Nicht ins Internet freigeben.
-- **Speicher:** Profil und Entwürfe liegen im Browser des jeweiligen Geräts.
+- **Speicher:** Profil, Stilvorlage und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 
 ### Aktualisieren
 

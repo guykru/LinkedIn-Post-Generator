@@ -4,6 +4,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
+import { ENTWUERFE, pruefungFuer } from './daten.js';
 
 const MODEL = 'claude-fable-5-2';
 const MAX_BODY = 100_000;
@@ -82,7 +83,7 @@ async function lies(req) {
 
 // Liefert zwei Server mit derselben App: «oeffentlich» fürs Netz und «verwaltung» nur für den Rechner selbst.
 // Nur über «verwaltung» lässt sich der Schlüssel ändern, weil die App keine Anmeldung hat und http nicht verschlüsselt.
-export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
+export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, daten = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
   const erlaubt = new Set(['localhost', ...hosts]);
   let aufrufe = [];
 
@@ -154,12 +155,29 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     res.writeHead(200, { ...KOPF, 'content-type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify({ ...stand, aenderbar: lokal }));
   }
+  async function gespeichertes(req, res, pfad) {
+    const passt = daten && pruefungFuer(pfad);
+    if (!passt && !(daten && pfad === ENTWUERFE)) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
+    let antwort = { ok: true };
+    if (req.method === 'GET') antwort = passt ? { wert: daten.lies(pfad) } : { werte: daten.entwuerfe() };
+    else if (req.method === 'PUT' && passt) {
+      const wert = await liesJson(req);
+      if (!passt(wert)) throw new Meldung('ungueltig', 'Diese Daten lassen sich nicht speichern.', 400);
+      daten.setze(pfad, wert);
+    } else if (req.method === 'DELETE' && passt) {
+      pruefeHerkunft(req);
+      daten.loesche(pfad);
+    } else throw new Meldung('methode', 'Nicht erlaubt.', 405);
+    res.writeHead(200, { ...KOPF, 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify(antwort));
+  }
   async function behandle(req, res, lokal) {
     pruefeHost(req, lokal);
     const pfad = req.url.split('?')[0];
     if (pfad === '/api/sample' && req.method === 'POST') return sample(req, res);
     if (pfad === '/api/schluessel') return schluessel(req, res, lokal);
     if (pfad === '/api/aktualisierung') return update(req, res, lokal);
+    if (pfad.startsWith('/api/daten/')) return gespeichertes(req, res, pfad.slice('/api/daten/'.length));
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new Meldung('methode', 'Nicht erlaubt.', 405);
     if (pfad === '/api/health') {
       res.writeHead(200, { ...KOPF, 'content-type': 'application/json' });

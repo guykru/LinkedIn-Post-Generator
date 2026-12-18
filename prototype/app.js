@@ -89,6 +89,45 @@ function loadLocal() {
   if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; }
 }
 function draftsPath() { return 'data/users/' + store.uid + '/lists/entwuerfe'; }
+// Beim eigenen Server gilt dessen Stand für alle Geräte. Was nur in diesem Browser liegt, wird zuerst hochgeladen:
+// beim ersten Mal alle bisherigen Entwürfe, später solche, bei denen das Speichern nicht geklappt hat.
+const offen = {
+  ids: () => local.get('offen', null) || local.get('drafts', []).map((d) => d.id),
+  merke: (id) => local.set('offen', [...new Set([...offen.ids(), id])]),
+  erledigt: (id) => local.set('offen', offen.ids().filter((x) => x !== id)),
+};
+async function ladeVomServer() {
+  const { db } = store;
+  for (const id of offen.ids()) {
+    const d = local.get('drafts', []).find((x) => x.id === id);
+    try { if (d) await db.doc(draftsPath() + '/' + id).set(d); } catch (e) { if (e.code !== 'ungueltig') throw e; }
+    offen.erledigt(id);
+  }
+  // Auch ohne alte Entwürfe festhalten, dass die Übernahme erledigt ist. Sonst käme später Gelöschtes zurück.
+  local.set('offen', []);
+  const [p, e, d] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get()]);
+  const uebernommen = local.get('profilUebernommen', false);
+  // Einmalig: Felder, die auf dem Server noch leer sind, aus diesem Browser ergänzen
+  const alt = uebernommen ? {} : Object.assign({ stil: local.get('stil', '') }, local.get('profil', {}));
+  const profil = Object.fromEntries(['was', 'wen', 'tabu'].map((k) => [k, String((p.exists && p.data()[k]) || alt[k] || '')]));
+  const stil = String((e.exists && e.data().stil) || alt.stil || '');
+  if (!uebernommen) {
+    if (alt.was || alt.wen || alt.tabu) await db.doc('firma/profil').set(profil);
+    if (alt.stil) await db.doc('data/users/' + store.uid + '/einstellungen').set({ stil });
+    local.set('profilUebernommen', true);
+  }
+  if (!dirty.profil) state.profil = profil;
+  if (!dirty.stil) state.stil = stil;
+  state.drafts = d.docs.map((x) => x.data()).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+  local.set('drafts', state.drafts.slice(0, 50));
+}
+// Holt Änderungen anderer Geräte, aber nie, während jemand schreibt oder Claude arbeitet
+async function frischeAuf() {
+  if (!SERVER || !store.db || busy) return;
+  try { await ladeVomServer(); store.remote = true; } catch { return; }
+  const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (!busy && !tippt && (state.view === 'entwuerfe' || state.view === 'profil')) render();
+}
 async function initStore() {
   try {
     if (!(window.claude && window.claude.use)) return;
@@ -97,6 +136,7 @@ async function initStore() {
     const uid = await user.id();
     if (!uid) return;
     store.db = db; store.uid = uid;
+    if (SERVER) { await ladeVomServer(); store.remote = true; render(); return; }
     const [p, e, d] = await Promise.all([
       db.doc('firma/profil').get(),
       db.doc('data/users/' + uid + '/einstellungen').get(),
@@ -111,6 +151,7 @@ async function initStore() {
   render();
 }
 async function saveProfil() {
+  err = null;
   local.set('profil', state.profil); local.set('stil', state.stil);
   let remoteOk = false;
   if (store.remote) {
@@ -120,6 +161,7 @@ async function saveProfil() {
       remoteOk = true;
     } catch { remoteOk = false; }
   }
+  if (SERVER && !remoteOk) { hint = null; err = 'Der Server ist nicht erreichbar. Das Profil ist noch nicht gespeichert, versuche es noch einmal.'; render(); return; }
   dirty.profil = false; dirty.stil = false;
   hint = remoteOk ? 'Profil gespeichert.' : 'Profil in diesem Browser gespeichert.';
   render();
@@ -127,14 +169,21 @@ async function saveProfil() {
 async function saveDraft(draft) {
   const i = state.drafts.findIndex((d) => d.id === draft.id);
   if (i >= 0) state.drafts[i] = draft; else state.drafts.unshift(draft);
-  state.drafts = state.drafts.slice(0, 50);
-  local.set('drafts', state.drafts);
-  if (store.remote) { try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); } catch { /* bleibt lokal */ } }
+  if (!SERVER) state.drafts = state.drafts.slice(0, 50);
+  local.set('drafts', state.drafts.slice(0, 50));
+  if (SERVER) {
+    try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); offen.erledigt(draft.id); }
+    catch { offen.merke(draft.id); err = 'Der Entwurf liegt erst in diesem Browser, der Server ist nicht erreichbar. Er wird später nachgereicht.'; renderStatus(); }
+  } else if (store.remote) { try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); } catch { /* bleibt lokal */ } }
 }
 async function deleteDraft(id) {
+  if (SERVER) {
+    try { await store.db.doc(draftsPath() + '/' + id).delete(); offen.erledigt(id); err = null; }
+    catch { err = 'Der Server ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.'; renderStatus(); return; }
+  }
   state.drafts = state.drafts.filter((d) => d.id !== id);
   local.set('drafts', state.drafts);
-  if (store.remote) { try { await store.db.doc(draftsPath() + '/' + id).delete(); } catch { /* bleibt lokal */ } }
+  if (store.remote && !SERVER) { try { await store.db.doc(draftsPath() + '/' + id).delete(); } catch { /* bleibt lokal */ } }
   if (state.result && state.result.id === id) state.result = null;
   render();
 }
@@ -143,6 +192,7 @@ async function deleteDraft(id) {
 function go(view) {
   state.view = view; err = null; hint = null;
   if (view === 'einstellungen') ladeVersion();
+  if (view === 'entwuerfe' || view === 'profil') frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -414,7 +464,7 @@ function viewResult() {
         statusBlock(),
         h('div', { class: 'card check' }, h('h2', null, 'Bitte vor dem Posten prüfen'),
           r.pruefen.length ? h('ul', null, r.pruefen.map((p) => h('li', null, p))) : h('p', { class: 'small' }, 'Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.'),
-          r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: r.quelle.url, target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
+          r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
 }
@@ -440,7 +490,7 @@ function viewThemen() {
 }
 function viewEntwuerfe() {
   return h('div', { class: 'col' },
-    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
+    h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, SERVER ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
       h('div', { class: 'rubrik' }, String(d.erstellt || '').slice(0, 10) + (d.ton ? ', ' + d.ton : '')),
@@ -460,7 +510,7 @@ function viewProfil() {
       area('p-wen', 'Für wen?', state.profil.wen, 3, (v) => { state.profil.wen = v; dirty.profil = true; }, 'z. B. mittelständische Firmen ohne grosse IT-Abteilung'),
       area('p-tabu', 'Wörter und Themen, die tabu sind', state.profil.tabu, 3, (v) => { state.profil.tabu = v; dirty.profil = true; }, 'z. B. „disruptiv“, Kundennamen ohne Freigabe'),
       area('p-stil', 'Dein Stil: zwei, drei eigene Texte einfügen', state.stil, 3, (v) => { state.stil = v; dirty.stil = true; }, 'Mails, alte Posts oder Blogtexte von dir')),
-    h('p', { class: 'dim' }, store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
+    h('p', { class: 'dim' }, SERVER && store.remote ? 'Die Angaben liegen auf dem Server und gelten auf allen Geräten, die diese App öffnen.' : store.remote ? 'Die ersten drei Felder gelten für alle Kollegen, die diese Seite nutzen. Deine Stilvorlage siehst nur du.' : 'Die Angaben bleiben in diesem Browser.'),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
@@ -484,7 +534,7 @@ function viewEinstellungen() {
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
-  $storage.textContent = store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
+  $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(view());
   redrawBild();
@@ -503,7 +553,7 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
-  if (SERVER) { ladeEinstellungen(); ladeVersion(); }
+  if (SERVER) { ladeEinstellungen(); ladeVersion(); addEventListener('focus', frischeAuf); }
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));

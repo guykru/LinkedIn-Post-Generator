@@ -47,6 +47,21 @@
     aktualisieren: () => frage('api/aktualisierung', 'POST'),
   };
 
+  // Gleiche Form wie der Speicher in Claude, damit die App beide gleich benutzen kann
+  const daten = (method, pfad, wert) => frage('api/daten/' + pfad, method, wert);
+  const db = {
+    doc: (pfad) => ({
+      async get() { const { wert } = await daten('GET', pfad); return { exists: wert !== null, data: () => wert }; },
+      set: (wert) => daten('PUT', pfad, wert),
+      delete: () => daten('DELETE', pfad),
+    }),
+    collection: (pfad) => ({
+      async get() { const { werte } = await daten('GET', pfad); return { docs: werte.map((w) => ({ data: () => w })) }; },
+    }),
+  };
+  // Ohne Anmeldung gibt es nur einen gemeinsamen Benutzer
+  const user = { id: async () => 'lokal' };
+
   const downloads = {
     async save({ filename, data }) {
       const a = document.createElement('a');
@@ -67,6 +82,6 @@
     } } });
   }
 
-  const angebot = { sample, downloads };
+  const angebot = { sample, downloads, db, user };
   window.claude = { einstellungen, use: async (name) => angebot[name] || null };
 })();

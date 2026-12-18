@@ -8,6 +8,8 @@
 
 **Verworfen:** Schlüssel im Browser (für alle im Netz lesbar). Eigene Fassung der Seite für Docker (zwei Stände zu pflegen).
 
-**Nicht enthalten:** Anmeldung, gemeinsamer Speicher, Veröffentlichen auf LinkedIn, Zugriff aus dem Internet. Das gehört zu Stufe 1.
+**Speicher:** SQLite (in Node enthalten) im Docker-Volume, gemeinsam für alle Geräte. Es gewinnt die letzte Änderung.
 
-**Grenzen:** Kein Login, deshalb Kostenbremse je Stunde, Prüfung von Host und Herkunft, nur im eigenen Netz. Profil und Entwürfe liegen im Browser des Geräts.
+**Nicht enthalten:** Anmeldung, getrennte Daten je Person, Veröffentlichen auf LinkedIn, Zugriff aus dem Internet. Das gehört zu Stufe 1.
+
+**Grenzen:** Kein Login, deshalb Kostenbremse je Stunde, Prüfung von Host und Herkunft, nur im eigenen Netz.

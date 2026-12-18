@@ -171,10 +171,16 @@ test('Laufzeit: Fehler vom Server kommen mit Meldung an, abgebrochene Antworten 
   await assert.rejects(b('x'), /unterbrochen/);
 });
 
-test('Laufzeit: Speicher in Claude gibt es hier nicht, die App nimmt den Browser', async () => {
-  const c = await laufzeit([]);
-  assert.equal(await c.use('db'), null);
-  assert.equal(await c.use('user'), null);
+test('Laufzeit: Profil und Entwürfe liegen auf dem Server', async () => {
+  const c = await laufzeit([{ wert: { was: 'IT' }, werte: [{ id: 'e1' }] }]);
+  const db = await c.use('db');
+  assert.equal(await (await c.use('user')).id(), 'lokal');
+  const dok = await db.doc('firma/profil').get();
+  assert.equal(dok.exists, true);
+  assert.equal(dok.data().was, 'IT');
+  assert.deepEqual((await db.collection('data/users/lokal/lists/entwuerfe').get()).docs.map((d) => d.data().id), ['e1']);
+  const leer = await (await (await laufzeit([{ wert: null }])).use('db')).doc('firma/profil').get();
+  assert.equal(leer.exists, false);
 });
 
 test('Laufzeit: Einstellungen melden den Stand und reichen Fehler weiter', async () => {
