@@ -82,7 +82,7 @@ async function lies(req) {
 
 // Liefert zwei Server mit derselben App: «oeffentlich» fürs Netz und «verwaltung» nur für den Rechner selbst.
 // Nur über «verwaltung» lässt sich der Schlüssel ändern, weil die App keine Anmeldung hat und http nicht verschlüsselt.
-export function createApp({ client = null, ki = { client, quelle: null }, hosts = [], maxProStunde = 60, log = console.error } = {}) {
+export function createApp({ client = null, ki = { client, quelle: null }, aktualisierung = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
   const erlaubt = new Set(['localhost', ...hosts]);
   let aufrufe = [];
 
@@ -142,11 +142,24 @@ export function createApp({ client = null, ki = { client, quelle: null }, hosts 
     res.writeHead(200, { ...KOPF, 'content-type': 'application/json' });
     res.end(JSON.stringify({ quelle: ki.quelle, aenderbar: lokal }));
   }
+  async function update(req, res, lokal) {
+    if (!aktualisierung) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
+    let stand;
+    if (req.method === 'POST') {
+      if (!lokal) throw new Meldung('nur_lokal', 'Ein Update lässt sich nur direkt auf dem Rechner starten, auf dem die App läuft.', 403);
+      pruefeHerkunft(req);
+      stand = await aktualisierung.anfordern();
+    } else if (req.method === 'GET') stand = await aktualisierung.status();
+    else throw new Meldung('methode', 'Nicht erlaubt.', 405);
+    res.writeHead(200, { ...KOPF, 'content-type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ...stand, aenderbar: lokal }));
+  }
   async function behandle(req, res, lokal) {
     pruefeHost(req, lokal);
     const pfad = req.url.split('?')[0];
     if (pfad === '/api/sample' && req.method === 'POST') return sample(req, res);
     if (pfad === '/api/schluessel') return schluessel(req, res, lokal);
+    if (pfad === '/api/aktualisierung') return update(req, res, lokal);
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new Meldung('methode', 'Nicht erlaubt.', 405);
     if (pfad === '/api/health') {
       res.writeHead(200, { ...KOPF, 'content-type': 'application/json' });

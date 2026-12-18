@@ -29,10 +29,10 @@
   }
   sample.limits = async () => ({ webSearch: true });
 
-  async function schluessel(method, body) {
+  async function frage(pfad, method, body) {
     let o;
     try {
-      const res = await fetch('api/schluessel', { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+      const res = await fetch(pfad, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
       o = await res.json();
     } catch { throw fehler('keine_verbindung', 'Der Server ist nicht erreichbar.'); }
     if (o.error) throw fehler(o.error.code, o.error.message);
@@ -40,9 +40,11 @@
   }
   // Gibt es nur beim Betrieb auf dem eigenen Server. Der Schlüssel selbst kommt nie zurück in den Browser.
   const einstellungen = {
-    status: () => schluessel('GET'),
-    speichern: (wert) => schluessel('PUT', { schluessel: wert }),
-    entfernen: () => schluessel('DELETE'),
+    status: () => frage('api/schluessel', 'GET'),
+    speichern: (wert) => frage('api/schluessel', 'PUT', { schluessel: wert }),
+    entfernen: () => frage('api/schluessel', 'DELETE'),
+    version: () => frage('api/aktualisierung', 'GET'),
+    aktualisieren: () => frage('api/aktualisierung', 'POST'),
   };
 
   const downloads = {

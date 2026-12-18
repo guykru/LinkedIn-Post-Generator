@@ -1,5 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { createApp } from './server.js';
+import { oeffneAktualisierung } from './aktualisierung.js';
 import { oeffneSchluessel } from './schluessel.js';
 
 const ki = await oeffneSchluessel({
@@ -9,6 +10,7 @@ const ki = await oeffneSchluessel({
 });
 const { oeffentlich, verwaltung } = createApp({
   ki,
+  aktualisierung: await oeffneAktualisierung({ ordner: process.env.BETRIEB_ORDNER || '/betrieb' }),
   hosts: (process.env.HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean),
   maxProStunde: Number(process.env.MAX_PRO_STUNDE) || 60,
 });

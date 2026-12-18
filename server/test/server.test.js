@@ -183,3 +183,9 @@ test('Laufzeit: Einstellungen melden den Stand und reichen Fehler weiter', async
   const f = await laufzeit([{ error: { code: 'schluessel_ungueltig', message: 'Ungültig' } }]);
   await assert.rejects(f.einstellungen.speichern('x'), { message: 'Ungültig' });
 });
+
+test('Laufzeit: Version abfragen und Update anfordern', async () => {
+  const c = await laufzeit([{ angefordert: true }]);
+  assert.equal((await c.einstellungen.version()).angefordert, true);
+  assert.equal((await c.einstellungen.aktualisieren()).angefordert, true);
+});

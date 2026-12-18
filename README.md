@@ -25,6 +25,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Beim Betrieb mit Docker: laufende und neueste Version unter «Einstellungen», mit Update-Knopf |
 | 18.12.2026 | Neue Gestaltung für Prototyp und Web-App: ruhigere Schrift, gruppierte Eingaben, schmale Seitenleiste, bessere Darstellung auf dem Handy |
 | 18.12.2026 | Web-App (Stufe 1a) gebaut: Anmeldung, Firmen mit Verwalter und Mitgliedern, verschlüsselter KI-Schlüssel pro Firma, Monatslimit pro Person, Auslieferung über Git. Noch nicht gehostet |
 | 18.12.2026 | Beim Betrieb mit Docker: Anthropic-API-Schlüssel direkt in der App unter «Einstellungen» hinterlegen |
@@ -54,7 +55,7 @@ Die App läuft auch ausserhalb von Claude, auf einem eigenen Rechner mit Docker.
 docker compose up -d --build --wait
 ```
 
-![Einstellungen mit dem Feld für den Anthropic-API-Schlüssel](docs/images/einstellungen.png)
+![Einstellungen mit API-Schlüssel, Version und Update-Knopf](docs/images/einstellungen.png)
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
@@ -64,13 +65,23 @@ docker compose up -d --build --wait
 
 ### Aktualisieren
 
-Auf Windows holt ein Befehl den neuesten Stand von `main` und baut die App nur neu, wenn es etwas Neues gibt. Startet die neue Fassung nicht, läuft die alte weiter.
+Unter «Einstellungen» zeigt die App die laufende Version, die neueste auf GitHub und was dazwischen neu ist. Auf dem Rechner, auf dem sie läuft, startet dort (`http://localhost:8091/#einstellungen`) ein Knopf das Update. Andere Geräte im Netz sehen die Version, können aber kein Update auslösen.
+
+Einmalig einrichten, auf Windows:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File automatik-einrichten.ps1
+```
+
+Das legt zwei geplante Aufgaben an: alle 15 Minuten ein Update, und jede Minute ein kurzer Blick, ob der Knopf gedrückt wurde. Beide laufen nur, solange der Benutzer angemeldet ist. Der Container selbst bekommt keinen Zugriff auf Docker oder Git, er legt nur die leere Datei `betrieb/anfrage` ab.
+
+Von Hand geht es auch. Ein Befehl holt den neuesten Stand von `main` und baut die App nur neu, wenn es etwas Neues gibt. Startet die neue Fassung nicht, läuft die alte weiter.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File aktualisieren.ps1
 ```
 
-Mit `automatik-einrichten.ps1` (gleicher Aufruf) richtet Windows eine Aufgabe ein, die das alle 15 Minuten von selbst erledigt. Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
+Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 
 ## Web-App (Stufe 1a)
 

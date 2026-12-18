@@ -17,6 +17,7 @@ const state = {
   profil: { was: '', wen: '', tabu: '' }, stil: '',
   drafts: [],
   schluessel: null,
+  version: null,
 };
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
@@ -141,6 +142,7 @@ async function deleteDraft(id) {
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
+  if (view === 'einstellungen') ladeVersion();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -219,6 +221,53 @@ async function ladeEinstellungen() {
   const feld = document.getElementById('schluessel');
   if (state.view === 'einstellungen' && !(feld && feld.value)) render();
 }
+async function ladeVersion() {
+  try { state.version = await SERVER.version(); } catch { /* während des Neustarts nicht erreichbar, der letzte Stand bleibt stehen */ }
+  zeichneVersion();
+}
+// Während eines Updates startet der Server neu, deshalb regelmässig nachfragen, bis er fertig ist.
+// «vorher» ist die Zeit des letzten Laufs: Erst ein neueres Ergebnis gehört zu diesem Update.
+let updateVorher = null;
+async function startUpdate() {
+  updateVorher = (state.version.letzter && state.version.letzter.zeit) || '';
+  state.updateMeldung = 'Das Update ist angefordert und startet innerhalb einer Minute …'; zeichneVersion();
+  const ende = Date.now() + 10 * 60000;
+  try {
+    state.version = await SERVER.aktualisieren();
+    for (;;) {
+      await new Promise((ok) => setTimeout(ok, 2000));
+      try { state.version = await SERVER.version(); } catch { state.updateMeldung = 'Die App startet neu …'; zeichneVersion(); if (Date.now() > ende) break; continue; }
+      const s = state.version;
+      if (!s.angefordert && !s.laeuft && s.letzter && s.letzter.zeit !== updateVorher) { state.updateMeldung = null; break; }
+      if (s.laeuft) state.updateMeldung = 'Das Update läuft. Das dauert meist unter einer Minute …';
+      if (Date.now() > ende) { state.updateMeldung = 'Das Update hat sich nicht gemeldet. Ist der Benutzer auf dem Rechner angemeldet, und läuft die geplante Aufgabe?'; break; }
+      zeichneVersion();
+    }
+  } catch (e) { state.updateMeldung = fail(e); }
+  state.updateFertig = true;
+  updateVorher = null; zeichneVersion();
+}
+function versionText(v) { return v.version + (v.datum ? ' vom ' + new Date(v.datum).toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' }) : '') + (v.titel ? ': ' + v.titel : ''); }
+function versionBlock() {
+  const s = state.version; const laeuft = updateVorher !== null;
+  if (!s) return h('div', { id: 'version' });
+  const neu = s.neueste && s.laufend && s.neueste.version !== s.laufend.version;
+  return h('div', { id: 'version', class: 'card', 'aria-live': 'polite' }, h('h2', null, 'Version'),
+    h('p', { class: 'small' }, 'Auf diesem Server: ', s.laufend ? versionText(s.laufend) : 'unbekannt'),
+    h('p', { class: 'small' }, 'Neueste auf GitHub: ', s.neueste ? versionText(neu && s.neuerungen ? { ...s.neueste, titel: null } : s.neueste) : 'gerade nicht abrufbar'),
+    neu && s.neuerungen && s.neuerungen.length ? h('p', { class: 'small' }, 'Neu darin:') : null,
+    neu && s.neuerungen && s.neuerungen.length ? h('ul', { class: 'small' }, s.neuerungen.slice(0, 8).map((t) => h('li', null, t))) : null,
+    state.updateMeldung ? h('p', { class: laeuft ? 'busy' : 'notice' }, state.updateMeldung)
+      : state.updateFertig && s.letzter ? h('p', { class: s.letzter.ok ? 'small' : 'notice' }, s.letzter.meldung)
+      : s.neueste && s.laufend ? h('p', { class: 'small' }, neu ? 'Es gibt eine neue Version.' : 'Du hast die neueste Version.') : null,
+    s.aenderbar && s.eingerichtet ? h('div', { class: 'row' },
+      h('button', { class: 'btn' + (neu ? ' primary' : ''), type: 'button', disabled: laeuft, onclick: startUpdate }, neu ? 'Jetzt aktualisieren' : 'Nach Updates suchen'),
+      state.updateFertig && !laeuft ? h('button', { class: 'btn', type: 'button', onclick: () => location.reload() }, 'Seite neu laden') : null) : null,
+    h('p', { class: 'dim' }, !s.eingerichtet ? 'Updates aus der App sind auf diesem Rechner noch nicht eingerichtet, siehe README.'
+      : s.aenderbar ? 'Die App sucht auch von selbst alle 15 Minuten nach Updates.'
+      : 'Die App aktualisiert sich alle 15 Minuten von selbst. Sofort geht es nur direkt auf dem Rechner, auf dem die App läuft, unter http://localhost:8091/#einstellungen.'));
+}
+function zeichneVersion() { const alt = document.getElementById('version'); if (alt) alt.replaceWith(versionBlock()); }
 function saveSchluessel() {
   const wert = document.getElementById('schluessel').value.trim();
   if (!wert) { err = 'Füg zuerst den Schlüssel ein.'; render(); return; }
@@ -430,6 +479,7 @@ function viewEinstellungen() {
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
       ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')) : null,
+    versionBlock(),
     statusBlock());
 }
 function render() {
@@ -453,7 +503,7 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
-  if (SERVER) ladeEinstellungen();
+  if (SERVER) { ladeEinstellungen(); ladeVersion(); }
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));

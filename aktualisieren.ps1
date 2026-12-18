@@ -4,7 +4,24 @@
 Set-Location $PSScriptRoot
 $env:GIT_TERMINAL_PROMPT = '0'
 
-function Abbruch($text) { Write-Output "FEHLER: $text"; exit 1 }
+# Austausch mit der App: sie legt «anfrage» ab, dieses Skript meldet das Ergebnis in «stand.json»
+$betrieb = Join-Path $PSScriptRoot 'betrieb'
+New-Item -ItemType Directory -Force $betrieb | Out-Null
+function Melde($laeuft, $ok, $text) {
+  $stand = @{ version = "$(git rev-parse HEAD)"; laeuft = $laeuft; ok = $ok; meldung = $text; zeit = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ') }
+  # Erst daneben schreiben und dann ersetzen, damit die App nie eine halbe Datei liest
+  $ziel = Join-Path $betrieb 'stand.json'
+  [IO.File]::WriteAllText("$ziel.neu", ($stand | ConvertTo-Json))
+  Move-Item -Force "$ziel.neu" $ziel
+}
+function Abbruch($text) { Melde $false $false $text; Write-Output "FEHLER: $text"; exit 1 }
+
+# Nur ein Lauf gleichzeitig. Windows gibt die Sperre am Ende des Skripts von selbst frei.
+try { $sperre = [IO.File]::Open((Join-Path $betrieb 'sperre'), 'OpenOrCreate', 'ReadWrite', 'None') }
+catch { Write-Output 'Es läuft schon eine Aktualisierung.'; exit 0 }
+Remove-Item (Join-Path $betrieb 'anfrage') -ErrorAction SilentlyContinue
+Melde $true $true ''
+
 function Starte { docker compose up -d --build --wait --wait-timeout 90; return }
 
 docker info --format '{{.ServerVersion}}' | Out-Null
@@ -16,7 +33,7 @@ if ($LASTEXITCODE) { Abbruch 'GitHub ist nicht erreichbar.' }
 $alt = git rev-parse HEAD
 $neu = git rev-parse origin/main
 git merge-base --is-ancestor $neu $alt
-if ($LASTEXITCODE -eq 0) { Write-Output "Schon aktuell ($($alt.Substring(0, 7)))."; exit 0 }
+if ($LASTEXITCODE -eq 0) { Melde $false $true 'Du hast die neueste Version.'; Write-Output "Schon aktuell ($($alt.Substring(0, 7)))."; exit 0 }
 
 $merker = Join-Path (git rev-parse --git-dir) 'fehlgeschlagene-aktualisierung'
 if ((Test-Path $merker) -and (Get-Content $merker) -eq $neu) { Abbruch "Stand $($neu.Substring(0, 7)) liess sich schon einmal nicht starten. Warte auf einen neueren Stand, oder lösche $merker für einen neuen Versuch." }
@@ -32,4 +49,5 @@ if ($LASTEXITCODE) {
   Abbruch "Die neue Fassung $($neu.Substring(0, 7)) startet nicht. Die alte läuft weiter."
 }
 if (Test-Path $merker) { Remove-Item $merker }
+Melde $false $true 'Das Update ist installiert. Lade die Seite neu.'
 Write-Output "Aktualisiert: $($alt.Substring(0, 7)) auf $($neu.Substring(0, 7))."

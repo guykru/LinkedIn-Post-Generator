@@ -10,6 +10,8 @@ services:
       - "127.0.0.1:${PORT_EINSTELLUNGEN:-8091}:8081"
     volumes:
       - daten:/data
+      # Austausch mit aktualisieren.ps1: Update-Anfrage und Ergebnis
+      - ./betrieb:/betrieb
     environment:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       HOSTS: ${HOSTS:-surface-laptop,surface-laptop.local}
