@@ -29,6 +29,22 @@
   }
   sample.limits = async () => ({ webSearch: true });
 
+  async function schluessel(method, body) {
+    let o;
+    try {
+      const res = await fetch('api/schluessel', { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+      o = await res.json();
+    } catch { throw fehler('keine_verbindung', 'Der Server ist nicht erreichbar.'); }
+    if (o.error) throw fehler(o.error.code, o.error.message);
+    return o;
+  }
+  // Gibt es nur beim Betrieb auf dem eigenen Server. Der Schlüssel selbst kommt nie zurück in den Browser.
+  const einstellungen = {
+    status: () => schluessel('GET'),
+    speichern: (wert) => schluessel('PUT', { schluessel: wert }),
+    entfernen: () => schluessel('DELETE'),
+  };
+
   const downloads = {
     async save({ filename, data }) {
       const a = document.createElement('a');
@@ -50,5 +66,5 @@
   }
 
   const angebot = { sample, downloads };
-  window.claude = { use: async (name) => angebot[name] || null };
+  window.claude = { einstellungen, use: async (name) => angebot[name] || null };
 })();

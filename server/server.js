@@ -31,7 +31,7 @@ class Meldung extends Error {
 
 function uebersetze(e) {
   if (e instanceof Meldung) return e;
-  if (e instanceof Anthropic.AuthenticationError) return new Meldung('schluessel_ungueltig', 'Der Anthropic-API-Schlüssel ist ungültig. Prüfe den Eintrag in der Datei .env auf dem Server.');
+  if (e instanceof Anthropic.AuthenticationError) return new Meldung('schluessel_ungueltig', 'Der Anthropic-API-Schlüssel ist ungültig. Hinterlege in den Einstellungen einen gültigen.', 400);
   if (e instanceof Anthropic.RateLimitError) return new Meldung('api_limit', 'Das Limit der Anthropic-Schnittstelle ist erreicht. Versuche es in ein paar Minuten noch einmal.');
   if (e instanceof Anthropic.APIError && e.status === 402) return new Meldung('guthaben', 'Das Anthropic-Konto hat kein Guthaben mehr. Lade es in der Anthropic Console unter Billing auf.');
   if (e instanceof Anthropic.APIConnectionError) return new Meldung('keine_verbindung', 'Der Server erreicht Anthropic gerade nicht. Prüfe die Internetverbindung.');
@@ -80,15 +80,17 @@ async function lies(req) {
   try { return JSON.parse(body); } catch { throw new Meldung('ungueltig', 'Die Anfrage war nicht lesbar.', 400); }
 }
 
-export function createApp({ client = null, hosts = [], maxProStunde = 60, log = console.error } = {}) {
+// Liefert zwei Server mit derselben App: «oeffentlich» fürs Netz und «verwaltung» nur für den Rechner selbst.
+// Nur über «verwaltung» lässt sich der Schlüssel ändern, weil die App keine Anmeldung hat und http nicht verschlüsselt.
+export function createApp({ client = null, ki = { client, quelle: null }, hosts = [], maxProStunde = 60, log = console.error } = {}) {
   const erlaubt = new Set(['localhost', ...hosts]);
   let aufrufe = [];
 
-  function pruefeHost(req) {
+  function pruefeHost(req, lokal) {
     let name;
     try { name = new URL('http://' + req.headers.host).hostname.replace(/^\[|\]$/g, ''); } catch { name = ''; }
     // Fremde Namen abweisen, damit keine andere Website diesen Server über einen eigenen Namen ansprechen kann
-    if (!isIP(name) && !erlaubt.has(name)) throw new Meldung('host', 'Dieser Name ist nicht freigegeben.', 403);
+    if (lokal ? name !== 'localhost' && name !== '127.0.0.1' : !isIP(name) && !erlaubt.has(name)) throw new Meldung('host', 'Dieser Name ist nicht freigegeben.', 403);
   }
   function pruefeLimit() {
     const jetzt = Date.now();
@@ -96,12 +98,19 @@ export function createApp({ client = null, hosts = [], maxProStunde = 60, log = 
     if (aufrufe.length >= maxProStunde) throw new Meldung('stundenlimit', 'Das Stundenlimit dieser Installation ist erreicht. Versuche es später noch einmal.', 429);
     aufrufe.push(jetzt);
   }
-  async function sample(req, res) {
+  function pruefeHerkunft(req) {
     if (req.headers.origin && req.headers.origin !== 'http://' + req.headers.host && req.headers.origin !== 'https://' + req.headers.host) throw new Meldung('herkunft', 'Anfragen von anderen Seiten sind nicht erlaubt.', 403);
+  }
+  async function liesJson(req) {
+    pruefeHerkunft(req);
     if (!/^application\/json\b/.test(req.headers['content-type'] || '')) throw new Meldung('format', 'Nur JSON ist erlaubt.', 415);
-    const body = await lies(req);
+    return lies(req);
+  }
+  async function sample(req, res) {
+    const body = await liesJson(req);
     if (typeof body?.prompt !== 'string' || !body.prompt.trim()) throw new Meldung('ungueltig', 'Der Auftrag an Claude fehlt.', 400);
-    if (!client) throw new Meldung('kein_schluessel', 'Auf dem Server ist noch kein Anthropic-API-Schlüssel hinterlegt. Ohne ihn kann die App keine Posts schreiben.', 503);
+    const aktuell = ki.client;
+    if (!aktuell) throw new Meldung('kein_schluessel', 'Auf dem Server ist noch kein Anthropic-API-Schlüssel hinterlegt. Ohne ihn kann die App keine Posts schreiben. Trag ihn unter «Einstellungen» ein.', 503);
     pruefeLimit();
     const abbruch = new AbortController();
     res.on('close', () => abbruch.abort());
@@ -109,7 +118,7 @@ export function createApp({ client = null, hosts = [], maxProStunde = 60, log = 
     res.writeHead(200, { ...KOPF, 'content-type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
     try {
-      sende({ text: await frageClaude(client, body, (delta) => sende({ delta }), abbruch.signal) });
+      sende({ text: await frageClaude(aktuell, body, (delta) => sende({ delta }), abbruch.signal) });
     } catch (e) {
       if (abbruch.signal.aborted) return;
       const m = uebersetze(e);
@@ -118,14 +127,30 @@ export function createApp({ client = null, hosts = [], maxProStunde = 60, log = 
     }
     res.end();
   }
-  async function behandle(req, res) {
-    pruefeHost(req);
+  async function schluessel(req, res, lokal) {
+    if (req.method !== 'GET') {
+      if (!lokal) throw new Meldung('nur_lokal', 'Der Schlüssel lässt sich nur direkt auf dem Rechner ändern, auf dem die App läuft.', 403);
+      if (req.method === 'PUT') {
+        const wert = (await liesJson(req))?.schluessel;
+        if (typeof wert !== 'string' || !/^sk-ant-[\w-]{1,300}$/.test(wert.trim())) throw new Meldung('ungueltig', 'Das sieht nicht nach einem Anthropic-API-Schlüssel aus. Er beginnt mit «sk-ant-».', 400);
+        try { await ki.speichern(wert); } catch (e) { if (e instanceof Anthropic.APIError) throw uebersetze(e); throw e; }
+      } else if (req.method === 'DELETE') {
+        pruefeHerkunft(req);
+        await ki.entfernen();
+      } else throw new Meldung('methode', 'Nicht erlaubt.', 405);
+    }
+    res.writeHead(200, { ...KOPF, 'content-type': 'application/json' });
+    res.end(JSON.stringify({ quelle: ki.quelle, aenderbar: lokal }));
+  }
+  async function behandle(req, res, lokal) {
+    pruefeHost(req, lokal);
     const pfad = req.url.split('?')[0];
     if (pfad === '/api/sample' && req.method === 'POST') return sample(req, res);
+    if (pfad === '/api/schluessel') return schluessel(req, res, lokal);
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new Meldung('methode', 'Nicht erlaubt.', 405);
     if (pfad === '/api/health') {
       res.writeHead(200, { ...KOPF, 'content-type': 'application/json' });
-      return res.end(JSON.stringify({ ok: true, ki: !!client }));
+      return res.end(JSON.stringify({ ok: true, ki: !!ki.client }));
     }
     if (!Object.hasOwn(DATEIEN, pfad)) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
     const [datei, typ] = DATEIEN[pfad];
@@ -135,8 +160,8 @@ export function createApp({ client = null, hosts = [], maxProStunde = 60, log = 
     res.end(inhalt);
   }
 
-  return http.createServer((req, res) => {
-    behandle(req, res).catch((e) => {
+  const server = (lokal) => http.createServer((req, res) => {
+    behandle(req, res, lokal).catch((e) => {
       if (!(e instanceof Meldung)) log(e);
       const m = e instanceof Meldung ? e : new Meldung('fehler', 'Interner Fehler.', 500);
       if (res.headersSent) return res.destroy();
@@ -144,4 +169,5 @@ export function createApp({ client = null, hosts = [], maxProStunde = 60, log = 
       res.end(JSON.stringify({ error: { code: m.code, message: m.message } }) + '\n');
     });
   });
+  return { oeffentlich: server(false), verwaltung: server(true) };
 }

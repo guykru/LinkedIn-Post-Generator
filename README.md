@@ -24,6 +24,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Beim Betrieb mit Docker: Anthropic-API-Schlüssel direkt in der App unter «Einstellungen» hinterlegen |
 | 18.12.2026 | Läuft mit Docker auf dem eigenen Rechner, im ganzen Netz erreichbar, und aktualisiert sich selbst über Git |
 | 18.12.2026 | Eigenes App-Logo: das flexunite-X in einer Sprechblase |
 | 18.12.2026 | Bild zu jedem Post mit Logo und Farben von flexunite, mit Download |
@@ -45,11 +46,13 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 Die App läuft auch ausserhalb von Claude, auf einem eigenen Rechner mit Docker. Alle im selben Netz öffnen sie im Browser unter `http://<Rechnername oder IP>:8090`.
 
 ```bash
-cp .env.example .env      # danach den Anthropic-API-Schlüssel in .env eintragen
 docker compose up -d --build --wait
 ```
 
-- **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel bleibt auf dem Server und gelangt nie in den Browser. Nach einer Änderung an `.env` noch einmal `docker compose up -d` ausführen.
+![Einstellungen mit dem Feld für den Anthropic-API-Schlüssel](docs/images/einstellungen.png)
+
+- **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
+- **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
 - **Kosten:** Jeder KI-Aufruf wird über das Anthropic-Konto abgerechnet. `MAX_PRO_STUNDE` begrenzt die Aufrufe (Vorgabe 60). Setze zusätzlich ein Ausgabenlimit in der Anthropic Console.
 - **Zugriff:** Es gibt keine Anmeldung. Wer im selben Netz ist, kann die App benutzen. Nicht ins Internet freigeben.
 - **Speicher:** Profil und Entwürfe liegen im Browser des jeweiligen Geräts.

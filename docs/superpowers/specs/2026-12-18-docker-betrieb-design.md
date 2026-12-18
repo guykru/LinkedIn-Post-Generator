@@ -4,6 +4,8 @@
 
 **Gewählt:** Ein kleiner Node-Server liefert die unveränderte Seite aus `prototype/` aus und stellt ihr `window.claude` bereit. KI-Aufrufe gehen über den Server an Anthropic, der Schlüssel bleibt dort.
 
+**Schlüssel in der App:** Die Einstellungen speichern ihn auf dem Server. Ändern geht nur über einen zweiten Anschluss, den Docker allein auf dem Rechner selbst freigibt (127.0.0.1:8091). Verworfen: Admin-PIN im Netz, weil PIN und Schlüssel über http unverschlüsselt mitlesbar wären.
+
 **Verworfen:** Schlüssel im Browser (für alle im Netz lesbar). Eigene Fassung der Seite für Docker (zwei Stände zu pflegen).
 
 **Nicht enthalten:** Anmeldung, gemeinsamer Speicher, Veröffentlichen auf LinkedIn, Zugriff aus dem Internet. Das gehört zu Stufe 1.

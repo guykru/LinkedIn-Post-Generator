@@ -29,8 +29,8 @@ function fakeClient(antworten) {
 }
 const text = (t, stop_reason = 'end_turn') => ({ stop_reason, content: [{ type: 'text', text: t }] });
 
-async function mitServer(opts, fn) {
-  const server = createApp(opts);
+async function mitServer({ zugang = 'oeffentlich', ...opts }, fn) {
+  const server = createApp(opts)[zugang];
   await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
   const port = server.address().port;
   try { await fn('http://127.0.0.1:' + port, port); } finally { server.closeAllConnections(); server.close(); }
@@ -151,7 +151,7 @@ async function laufzeit(zeilen) {
   const window = {};
   const body = new Blob([zeilen.map((z) => JSON.stringify(z) + '\n').join('')]).stream();
   const code = await readFile(new URL('../laufzeit.js', import.meta.url), 'utf8');
-  vm.runInNewContext(code, { window, navigator: { clipboard: {} }, TextDecoder, Error, fetch: async () => ({ body }) });
+  vm.runInNewContext(code, { window, navigator: { clipboard: {} }, TextDecoder, Error, fetch: async () => ({ body, json: async () => zeilen[0] }) });
   return window.claude;
 }
 
@@ -175,4 +175,11 @@ test('Laufzeit: Speicher in Claude gibt es hier nicht, die App nimmt den Browser
   const c = await laufzeit([]);
   assert.equal(await c.use('db'), null);
   assert.equal(await c.use('user'), null);
+});
+
+test('Laufzeit: Einstellungen melden den Stand und reichen Fehler weiter', async () => {
+  const c = await laufzeit([{ quelle: 'app', aenderbar: true }]);
+  assert.equal((await c.einstellungen.status()).quelle, 'app');
+  const f = await laufzeit([{ error: { code: 'schluessel_ungueltig', message: 'Ungültig' } }]);
+  await assert.rejects(f.einstellungen.speichern('x'), { message: 'Ungültig' });
 });
