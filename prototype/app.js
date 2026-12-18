@@ -152,21 +152,21 @@ async function initStore() {
     if (e.exists && !dirty.stil) state.stil = String(e.data().stil || '');
     const remoteDrafts = (d.docs || []).map((x) => x.data()).filter((x) => x && x.id);
     if (remoteDrafts.length) state.drafts = remoteDrafts.sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
-  } catch { store.remote = false; }
+  } catch (e) { store.remote = false; if (e && e.code === 'keine_freigabe') err = e.message; }
   render();
 }
 async function saveProfil() {
   err = null;
   local.set('profil', state.profil); local.set('stil', state.stil);
-  let remoteOk = false;
+  let remoteOk = false; let fehlerAblage = null;
   if (store.remote) {
     try {
       await store.db.doc('firma/profil').set(Object.assign({}, state.profil));
       await store.db.doc('data/users/' + store.uid + '/einstellungen').set({ stil: state.stil });
       remoteOk = true;
-    } catch { remoteOk = false; }
+    } catch (e) { remoteOk = false; fehlerAblage = e; }
   }
-  if (SERVER && !remoteOk) { hint = null; err = 'Der Server ist nicht erreichbar. Das Profil ist noch nicht gespeichert, versuche es noch einmal.'; render(); return; }
+  if (SERVER && !remoteOk) { hint = null; err = L.ablageFehler(ORT, fehlerAblage, 'Das Profil ist noch nicht gespeichert, versuche es noch einmal.'); render(); return; }
   dirty.profil = false; dirty.stil = false;
   hint = remoteOk ? 'Profil gespeichert.' : 'Profil in diesem Browser gespeichert.';
   render();
@@ -178,13 +178,13 @@ async function saveDraft(draft) {
   local.set('drafts', state.drafts.slice(0, 50));
   if (SERVER) {
     try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); offen.erledigt(draft.id); }
-    catch { offen.merke(draft.id); err = 'Der Entwurf liegt erst in diesem Browser, der Server ist nicht erreichbar. Er wird später nachgereicht.'; renderStatus(); }
+    catch (e) { offen.merke(draft.id); err = L.ablageFehler(ORT, e, 'Der Entwurf liegt erst in diesem Browser und wird später nachgereicht.'); renderStatus(); }
   } else if (store.remote) { try { await store.db.doc(draftsPath() + '/' + draft.id).set(JSON.parse(JSON.stringify(draft))); } catch { /* bleibt lokal */ } }
 }
 async function deleteDraft(id) {
   if (SERVER) {
     try { await store.db.doc(draftsPath() + '/' + id).delete(); offen.erledigt(id); err = null; }
-    catch { err = 'Der Server ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.'; renderStatus(); return; }
+    catch (e) { err = L.ablageFehler(ORT, e, 'Der Entwurf ist noch nicht gelöscht.'); renderStatus(); return; }
   }
   state.drafts = state.drafts.filter((d) => d.id !== id);
   local.set('drafts', state.drafts);
@@ -196,7 +196,7 @@ async function deleteDraft(id) {
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
-  if (view === 'einstellungen') ladeVersion();
+  if (view === 'einstellungen' && SERVER && SERVER.version) ladeVersion();
   if (view === 'entwuerfe' || view === 'profil' || view === 'einstellungen') frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
@@ -333,7 +333,7 @@ function saveSchluessel() {
 }
 function saveGruendlichkeit(wert) {
   run('Die Gründlichkeit wird gespeichert', async () => {
-    if (!store.db) throw new Error('Der Server ist nicht erreichbar. Lade die Seite neu und versuche es noch einmal.');
+    if (!store.db) throw new Error(L.ablageFehler(ORT, null, 'Lade die Seite neu und versuche es noch einmal.'));
     await store.db.doc('einstellungen/ki').set({ gruendlichkeit: wert });
     state.gruendlichkeit = wert;
     hint = 'Gespeichert. Claude schreibt ab jetzt mit Gründlichkeit «' + wert + '».';
@@ -571,7 +571,8 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
-  if (SERVER) { ladeEinstellungen(); if (SERVER.version) ladeVersion(); addEventListener('focus', frischeAuf); }
+  // Im OneDrive kostet jedes Auffrischen viele Anfragen, darum dort nicht bei jedem Fokuswechsel
+  if (SERVER) { ladeEinstellungen(); if (SERVER.version) ladeVersion(); if (ORT !== 'onedrive') addEventListener('focus', frischeAuf); }
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));

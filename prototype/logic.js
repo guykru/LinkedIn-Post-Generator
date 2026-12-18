@@ -241,3 +241,9 @@ const SPEICHER_HINWEIS = {
   browser: 'Profil und Entwürfe werden in diesem Browser gespeichert.',
 };
 export function speicherHinweis(ort) { return SPEICHER_HINWEIS[ort] || SPEICHER_HINWEIS.browser; }
+
+// Meldung, wenn die Ablage (Server oder OneDrive) nicht mitmacht. Fehlt die Freigabe, zählt deren eigene Erklärung.
+export function ablageFehler(ort, fehler, rest) {
+  if (fehler && fehler.code === 'keine_freigabe' && fehler.message) return fehler.message;
+  return (ort === 'onedrive' ? 'OneDrive ist' : 'Der Server ist') + ' nicht erreichbar. ' + rest;
+}

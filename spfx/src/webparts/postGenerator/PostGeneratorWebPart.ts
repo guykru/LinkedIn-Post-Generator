@@ -7,16 +7,10 @@ import type { MSGraphClientV3 } from '@microsoft/sp-http';
 import Anthropic from '@anthropic-ai/sdk';
 import { HUELLE, STIL } from '../../oberflaeche/huelle.js';
 import { oeffneSpeicher } from '../../m365/speicher.js';
+import { baueGraph } from '../../m365/graph.js';
 import { baueLaufzeit } from '../../m365/laufzeit-m365.js';
 
 const SCHRIFT = 'https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap';
-
-// Graph liefert Dateiinhalte je nach Antwort als Objekt, Text oder Blob
-async function alsJson(wert: unknown): Promise<unknown> {
-  if (typeof Blob !== 'undefined' && wert instanceof Blob) return JSON.parse(await wert.text());
-  if (typeof wert === 'string') return JSON.parse(wert);
-  return wert;
-}
 
 export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<string, never>> {
   private gestartet = false;
@@ -40,11 +34,7 @@ export default class PostGeneratorWebPart extends BaseClientSideWebPart<Record<s
 
   private async starte(): Promise<void> {
     const client: MSGraphClientV3 = await this.context.msGraphClientFactory.getClient('3');
-    const graph = {
-      get: async (url: string) => alsJson(await client.api(url).get()),
-      put: (url: string, body: string) => client.api(url).header('Content-Type', 'application/json').put(body),
-      delete: (url: string) => client.api(url).delete(),
-    };
+    const graph = baueGraph(client);
     const laufzeit = baueLaufzeit({
       speicher: oeffneSpeicher(graph),
       neuerClient: (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true }),

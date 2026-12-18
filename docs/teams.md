@@ -7,7 +7,7 @@ Der LinkedIn Post Generator läuft als SharePoint-App (SharePoint Framework) und
 - **Oberfläche:** dieselbe wie im Prototyp und in der Docker-Version (`prototype/`), beim Bauen in das Paket kopiert.
 - **Claude:** wird direkt aus Teams mit dem **eigenen Anthropic-Schlüssel der Person** aufgerufen. Die Kosten laufen über ihr Anthropic-Konto.
 - **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit und Entwürfe liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Sie bleiben bei jedem Update erhalten.
-- **Rechte:** Die App fragt nur `Files.ReadWrite.AppFolder` an, also Zugriff auf ihren eigenen App-Ordner, nicht auf die übrigen Dateien.
+- **Rechte:** Die App fragt nur `Files.ReadWrite.AppFolder` an, also Zugriff auf einen App-Ordner, nicht auf die übrigen Dateien. Achtung: Alle SharePoint-Apps (SPFx) eines Mandanten teilen sich diesen App-Ordner und die Berechtigung. Eine andere SPFx-App im selben Mandanten könnte die Dateien darin also auch lesen.
 
 ## Paket bauen
 
@@ -42,8 +42,9 @@ Unter **Einstellungen** den eigenen Anthropic-API-Schlüssel eintragen ([Anthrop
 
 ## Datenschutz und Nutzung
 
-Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespeicherte liegt im OneDrive der Person. Der Schlüssel liegt dort unverschlüsselt: Die Person selbst und Administratoren mit Zugriff auf ihr OneDrive können ihn lesen. Die App erfindet keine Zahlen, Kunden, Namen oder Zitate.
+Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespeicherte liegt im OneDrive der Person. Der Schlüssel liegt dort unverschlüsselt: Die Person selbst, Administratoren mit Zugriff auf ihr OneDrive und andere SPFx-Apps im selben Mandanten mit derselben Berechtigung können ihn lesen. Installiert deshalb nur SPFx-Apps, denen ihr vertraut. Die App erfindet keine Zahlen, Kunden, Namen oder Zitate.
 
 ## Geprüft
 
-- Ob SharePoint und Teams den direkten Aufruf an Anthropic zulassen, wird mit dem Machbarkeitstest im eigenen Mandanten geprüft. Ergebnis folgt hier.
+- 18.12.2026, Mandant flexunite: SharePoint Online erzwingt nur `script-src`, nicht `connect-src`. Der direkte Aufruf an `api.anthropic.com` mit dem Kopf `anthropic-dangerous-direct-browser-access` geht durch (CORS erlaubt), Google Fonts laden. Die Berechtigung `Files.ReadWrite.AppFolder` ist genehmigt.
+- Hochladen über «Mit Teams synchronisieren» per Schnittstelle meldete einen Fehler 400. Der Weg über die Schaltfläche im App-Katalog oder das Hochladen des Teams-Pakets im Teams Admin Center bleibt zu prüfen.

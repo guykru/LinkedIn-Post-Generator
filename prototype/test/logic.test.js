@@ -137,3 +137,10 @@ test('speicherHinweis sagt, wo Profil und Entwürfe liegen', () => {
   assert.equal(L.speicherHinweis('browser'), 'Profil und Entwürfe werden in diesem Browser gespeichert.');
   assert.equal(L.speicherHinweis('unbekannt'), L.speicherHinweis('browser'));
 });
+
+test('ablageFehler nennt OneDrive oder den Server und reicht die Freigabe-Meldung durch', () => {
+  assert.equal(L.ablageFehler('server', null, 'Der Entwurf ist noch nicht gelöscht.'), 'Der Server ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.');
+  assert.equal(L.ablageFehler('onedrive', { code: 'keine_verbindung' }, 'Der Entwurf ist noch nicht gelöscht.'), 'OneDrive ist nicht erreichbar. Der Entwurf ist noch nicht gelöscht.');
+  const freigabe = { code: 'keine_freigabe', message: 'Die Verwaltung muss … bestätigen.' };
+  assert.equal(L.ablageFehler('onedrive', freigabe, 'egal'), 'Die Verwaltung muss … bestätigen.');
+});
