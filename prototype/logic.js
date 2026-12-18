@@ -29,13 +29,32 @@ const EHRLICH = [
   '- Fehlt eine Angabe, formuliere ohne sie.',
 ].join('\n');
 
+// Posts sollen klingen, als hätte sie der Techniker selbst geschrieben. Diese Liste nennt, woran man Maschinentext erkennt.
+const NATUERLICH = [
+  'Schreibe wie ein Mensch, der an seinem Schreibtisch kurz erzählt, was war. Nicht wie eine Maschine und nicht wie eine Werbeabteilung:',
+  '- Kein Gedankenstrich als Satzzeichen. Nimm Punkt, Komma oder Doppelpunkt.',
+  '- Keine Dreierlisten aus Gewohnheit („schnell, sicher und zuverlässig“). Nenne so viele Punkte, wie es wirklich sind, auch wenn es zwei oder vier sind.',
+  '- Wechselnde Satzlängen: Ein kurzer Satz darf neben einem langen stehen. Nicht jeder Absatz gleich lang, nicht jeder Satz gleich gebaut.',
+  '- Keine Muster wie „Es ist nicht nur X, sondern auch Y“, „Die Wahrheit?“, „Das Ergebnis?“, „Fazit:“, „Hier sind drei Dinge“, „Lasst uns eintauchen“.',
+  '- Keine Emojis als Aufzählungszeichen, keine Pfeile, keine Wörter in Grossbuchstaben zur Betonung.',
+  '- Keine übertriebene Begeisterung („unglaublich“, „begeistert“, „stolz verkünden“), keine Lebensweisheit am Schluss, die auf jeden Post passen würde.',
+  '- Konkret statt allgemein: Verwende die Einzelheiten aus den Angaben des Nutzers (Uhrzeit, Gerät, Zahl, Wortlaut), wo es welche gibt. Fehlen sie, bleib schlicht, statt sie durch Floskeln zu ersetzen.',
+  '- Kleine Unebenheiten sind erlaubt: ein angefangener Gedanke, ein „ehrlich gesagt“, ein Satz, der mit „Und“ beginnt. Aber nur, wenn es zum Ton passt.',
+].join('\n');
+
 // ---------- Einstellungen ----------
 // Jedes Feld hat eine Art und eine Vorgabe. Die Vorgaben ergeben das Verhalten ohne Einstellungen.
 const wahl = (werte, vorgabe) => ({ vorgabe, norm: (w) => (werte.includes(w) ? w : vorgabe) });
 const zahl = (min, max, vorgabe) => ({ vorgabe, norm: (w) => { const n = Math.round(Number(w)); return w === '' || w === null || typeof w === 'boolean' || !Number.isFinite(n) ? vorgabe : Math.min(max, Math.max(min, n)); } });
 const kurztext = (max) => ({ vorgabe: '', norm: (w) => (typeof w === 'string' ? ohneEszett(w).trim().slice(0, max) : '') });
 
+const farbe = (vorgabe) => ({ vorgabe, norm: (w) => (typeof w === 'string' && /^#[0-9a-f]{6}$/i.test(w) ? w : vorgabe) });
+
 export const EMOJIS = ['keine', 'wenige', 'viele'];
+export const SPRACHEN = ['Deutsch', 'Englisch', 'Beides'];
+export const ANREDEN = ['Du', 'Sie'];
+export const LOGO_POSITIONEN = ['oben links', 'oben rechts', 'unten links', 'unten rechts'];
+export const BILD_SCHRIFTEN = ['Schibsted Grotesk', 'Serif', 'Mono'];
 const FELDER = {
   ton: wahl(TOENE, 'Fachlich'),
   laenge: wahl(LAENGEN, 'Mittel'),
@@ -44,6 +63,14 @@ const FELDER = {
   hashtagZahl: zahl(0, 5, 3),
   hashtagsFest: kurztext(200),
   signatur: kurztext(200),
+  sprache: wahl(SPRACHEN, 'Deutsch'),
+  anrede: wahl(ANREDEN, 'Du'),
+  verboten: kurztext(400),
+  lieblinge: kurztext(400),
+  bildAkzent: farbe('#8FDC3C'),
+  bildGrund: farbe('#050705'),
+  bildLogo: wahl(LOGO_POSITIONEN, 'oben links'),
+  bildSchrift: wahl(BILD_SCHRIFTEN, 'Schibsted Grotesk'),
 };
 export const VORGABE_EINSTELLUNGEN = Object.freeze(Object.fromEntries(Object.entries(FELDER).map(([k, f]) => [k, f.vorgabe])));
 
@@ -68,6 +95,22 @@ const EMOJI_TEXT = {
   viele: 'Emojis sind erwünscht: etwa eines pro Absatz, nie mehrere hintereinander.',
 };
 
+const begriffe = (text) => String(text ?? '').split(/[,;\n]+/).map((t) => t.trim()).filter(Boolean);
+
+// Welche gesperrten Wörter trotz Auftrag im Text stehen
+export function findeVerbotene(text, verboten) {
+  const t = String(text ?? '').toLowerCase();
+  return begriffe(verboten).filter((b) => t.includes(b.toLowerCase()));
+}
+
+function spracheZeile(e) {
+  const sicht = 'aus Sicht eines Technikers, nicht eines Verkäufers';
+  if (e.sprache === 'Englisch') return `- Schreibe den Post auf Englisch, in schlichtem, natürlichem Englisch, ${sicht}. Titel und Prüfliste bleiben auf Deutsch.`;
+  const deutsch = `in der ${e.anrede}-Form gegenüber Lesern, ${sicht}`;
+  if (e.sprache === 'Beides') return `- Schreibe jeden Post zweisprachig: zuerst vollständig auf Deutsch, ${deutsch}, dann eine Zeile nur mit „English version:“, dann denselben Post auf Englisch. Die Längenvorgabe gilt je Sprache, Hashtags stehen nur einmal ganz am Ende.`;
+  return `- Schreibe auf Deutsch, ${deutsch}.`;
+}
+
 function handwerk(einstellungen) {
   const e = normEinstellungen(einstellungen);
   const fest = hashtagListe(e.hashtagsFest).slice(0, e.hashtagZahl);
@@ -80,8 +123,10 @@ function handwerk(einstellungen) {
     `- ${hashtags} ${EMOJI_TEXT[e.emojis]}`,
     '- Keine Werbefloskeln wie „Gamechanger“, „in der heutigen schnelllebigen Welt“, „Lass uns vernetzen“.',
     '- Schweizer Rechtschreibung: Verwende nie das Zeichen Eszett, schreibe immer „ss“ (heisst, gross, Strasse).',
-    '- Schreibe auf Deutsch, in der Du-Form gegenüber Lesern, aus Sicht eines Technikers, nicht eines Verkäufers.',
+    spracheZeile(e),
     '- Ende mit einer echten Frage oder einem klaren Schlusssatz, nicht mit einem Verkaufsaufruf.',
+    ...(e.verboten ? [`- Diese Wörter und Wendungen kommen nie vor: ${begriffe(e.verboten).join(', ')}.`] : []),
+    ...(e.lieblinge ? [`- Diese Begriffe verwendet die Firma gern. Nutze sie, wo sie von selbst passen, nie erzwungen: ${begriffe(e.lieblinge).join(', ')}.`] : []),
     ...(e.signatur ? [`- Nach diesem Schluss folgt als eigene Zeile, vor den Hashtags, genau diese feste Zeile der Firma: «${e.signatur}». Ändere sie nicht.`] : []),
   ].join('\n');
 }
@@ -164,7 +209,7 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
     profilBlock(profil),
   ];
   if (clip(stil)) {
-    parts.push('', `Stilvorlage. So schreibt der Nutzer selbst. Übernimm Satzlänge, Wortwahl und Haltung, nicht den Inhalt:\n<stil>\n${clip(stil)}\n</stil>`);
+    parts.push('', `Stilvorlage. So schreibt der Nutzer selbst. Die Stilvorlage hat Vorrang vor allen Stilregeln weiter unten: Übernimm Satzlänge, Wortwahl, Eigenheiten und Haltung so genau, dass ein Kollege den Autor erkennen würde. Übernimm nicht den Inhalt:\n<stil>\n${clip(stil)}\n</stil>`);
   }
   if (thema) {
     const url = safeUrl(thema.quelle_url);
@@ -182,7 +227,7 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
       qa.forEach((a, i) => parts.push(`${i + 1}. Frage: ${clip(a.frage)}\n   Antwort: ${clip(a.antwort)}`));
     }
   }
-  parts.push('', EHRLICH, '', handwerk(einstellungen), '',
+  parts.push('', EHRLICH, '', handwerk(einstellungen), '', NATUERLICH, '',
     'Zu jeder Variante gehört eine Bildzeile: die Kernaussage des Posts als Schlagzeile für ein Bild, höchstens 60 Zeichen, ohne Hashtags, ohne Anführungszeichen, ohne Punkt am Ende. Auch für sie gilt die Ehrlichkeitsregel.',
     'Erstelle zusätzlich eine Prüfliste: jede Zahl, jeder Name und jede Behauptung im Post, die der Nutzer vor dem Veröffentlichen prüfen sollte, je ein kurzer Satz. Nenne dabei, woher die Angabe stammt.',
     '',
@@ -243,6 +288,8 @@ export function buildRefinePrompt({ text, wunsch, profil, einstellungen }) {
     '',
     handwerk(einstellungen),
     '',
+    NATUERLICH,
+    '',
     `Der Post:\n<post>\n${clip(text)}\n</post>`,
     '',
     'Antworte nur mit dem überarbeiteten Post als reinem Text, ohne Einleitung und ohne Anführungszeichen.',
@@ -276,6 +323,8 @@ export function buildHookPrompt({ text, profil, einstellungen }) {
     EHRLICH,
     '',
     handwerk(einstellungen),
+    '',
+    NATUERLICH,
     '',
     `Die erste Zeile:\n<hook>\n${clip(hookVon(text))}\n</hook>`,
     '',
@@ -405,4 +454,66 @@ export function wrapText(text, maxWidth, measure) {
   }
   if (line) lines.push(line);
   return lines;
+}
+
+// ---------- Bildvorlage ----------
+// Helle Schrift auf dunklem Grund, dunkle auf hellem. Gemessen an der wahrgenommenen Helligkeit.
+export function schriftfarbeAuf(hex) {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(hex ?? ''));
+  if (!m) return '#ffffff';
+  const [r, g, b] = m.slice(1).map((x) => parseInt(x, 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? '#0b0f09' : '#ffffff';
+}
+
+// ---------- Datensicherung ----------
+const SICHERUNG = 'linkedin-post-generator-sicherung';
+const istObjekt = (w) => !!w && typeof w === 'object' && !Array.isArray(w);
+
+export function istEntwurf(w) {
+  return istObjekt(w) && typeof w.id === 'string' && /^[\w-]{1,40}$/.test(w.id)
+    && Array.isArray(w.pruefen) && w.pruefen.every((p) => typeof p === 'string')
+    && Array.isArray(w.varianten) && w.varianten.length > 0 && w.varianten.every((v) => istObjekt(v) && typeof v.text === 'string');
+}
+
+export function baueSicherung({ profil, stil, einstellungen, entwuerfe }, erstellt) {
+  return { art: SICHERUNG, version: 1, erstellt, profil, stil, einstellungen, entwuerfe };
+}
+
+// Liest eine Sicherung und behält nur, was die App kennt. Wirft, wenn die Datei keine Sicherung ist.
+export function leseSicherung(text) {
+  let w;
+  try { w = JSON.parse(String(text ?? '')); } catch { w = null; }
+  if (!istObjekt(w) || w.art !== SICHERUNG) throw new Error('Diese Datei ist keine Sicherung des LinkedIn Post Generator.');
+  const p = istObjekt(w.profil) ? w.profil : {};
+  return {
+    erstellt: typeof w.erstellt === 'string' ? w.erstellt : '',
+    profil: Object.fromEntries(['was', 'wen', 'tabu'].map((k) => [k, typeof p[k] === 'string' ? clip(p[k]) : ''])),
+    stil: typeof w.stil === 'string' ? clip(w.stil) : '',
+    einstellungen: normEinstellungen(w.einstellungen),
+    entwuerfe: (Array.isArray(w.entwuerfe) ? w.entwuerfe : []).filter(istEntwurf),
+  };
+}
+
+// ---------- Klingt nach KI? ----------
+// Feste Prüfung ohne KI: findet Stellen, an denen Leser Maschinentext erkennen. Jeder Fund nennt Grund und Fundstelle.
+const KI_MUSTER = [
+  ['Gedankenstrich als Satzzeichen. Punkt oder Komma wirken natürlicher', /\S*\s[\u2013\u2014]\s\S*/g],
+  ['Floskel', /in der heutigen (schnelllebigen |digitalen )?(welt|zeit)|gamechanger|game-changer|lasst uns eintauchen|lass uns eintauchen|auf das nächste level|next level|tauchen wir ein|stolz(,)? (zu )?verkünden|ich freue mich(,)? (euch )?mitzuteilen|in einer welt, in der|es ist kein geheimnis|spoiler:|hand aufs herz/gi],
+  ['Muster «nicht nur, sondern auch»', /nicht nur\b[^.!?\n]{1,80}\bsondern auch/gi],
+  ['Emoji als Aufzählungszeichen', /^[\u2705\u2714\u27a1\u2b50\u{1f449}\u{1f539}\u{1f538}\u{1f680}\u{1f4a1}\u{1f4cc}\u{1f525}\u2022\u25aa]\ufe0f?\s.*$/gmu],
+  ['Angekündigtes Fazit', /^(fazit|zusammengefasst|kurz gesagt|mein learning|die moral)\s*:.*$/gim],
+  ['Kurze Frage als Kunstgriff', /(^|[.!?]\s)(die wahrheit|das ergebnis|der grund|das problem|die lösung|der haken)\?/gi],
+  ['Ankündigung einer Liste', /hier sind (meine |die |drei |vier |fünf |\d+ )/gi],
+];
+
+export function findeKiMuster(text) {
+  const t = String(text ?? '');
+  const funde = [];
+  for (const [grund, muster] of KI_MUSTER) {
+    for (const m of t.matchAll(muster)) {
+      const stelle = m[0].trim();
+      if (stelle && funde.length < 12) funde.push({ grund, stelle: stelle.length > 80 ? stelle.slice(0, 80) : stelle });
+    }
+  }
+  return funde;
 }

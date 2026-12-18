@@ -232,3 +232,89 @@ test('Gründlichkeit: Standard ist Hoch, Unbekanntes fällt darauf zurück', () 
   assert.deepEqual(L.GRUENDLICHKEIT.map(L.modelTierFuer), ['complex', 'default', 'quick']);
   for (const x of [undefined, null, '', 'hoch', 'constructor', 5]) assert.equal(L.modelTierFuer(x), 'complex', String(x));
 });
+
+// ---------- Sprache, Anrede, Wörter ----------
+test('Sprache und Anrede stehen im Auftrag, Vorgabe ist Deutsch in der Du-Form', () => {
+  const mk = (einstellungen) => L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [], einstellungen });
+  assert.ok(mk(undefined).includes('Schreibe auf Deutsch, in der Du-Form'));
+  assert.ok(mk({ anrede: 'Sie' }).includes('in der Sie-Form'));
+  assert.ok(mk({ sprache: 'Englisch' }).includes('Schreibe den Post auf Englisch'));
+  assert.ok(!mk({ sprache: 'Englisch' }).includes('Schreibe auf Deutsch'));
+  const beides = mk({ sprache: 'Beides', anrede: 'Sie' });
+  assert.ok(beides.includes('zweisprachig') && beides.includes('Sie-Form'));
+  assert.equal(L.normEinstellungen({ sprache: 'Klingonisch', anrede: 'Ihr' }).sprache, 'Deutsch');
+  assert.equal(L.normEinstellungen({ anrede: 'Ihr' }).anrede, 'Du');
+});
+
+test('verbotene Wörter und Lieblingsbegriffe stehen im Auftrag', () => {
+  const p = L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [], einstellungen: { verboten: 'Synergie, Gamechanger', lieblinge: 'Betriebssicherheit' } });
+  assert.ok(p.includes('kommen nie vor: Synergie, Gamechanger'));
+  assert.ok(p.includes('Betriebssicherheit'));
+  const ohne = L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: '', antworten: [] });
+  assert.ok(!ohne.includes('kommen nie vor'));
+});
+
+test('findeVerbotene meldet gesperrte Wörter im Text, ohne Gross- und Kleinschreibung', () => {
+  assert.deepEqual(L.findeVerbotene('Das ist ein echter GAMECHANGER mit Synergien.', 'Synergie, Gamechanger\nDisruptiv; '), ['Synergie', 'Gamechanger']);
+  assert.deepEqual(L.findeVerbotene('Alles gut.', 'Synergie'), []);
+  assert.deepEqual(L.findeVerbotene('Alles gut.', ''), []);
+});
+
+// ---------- Bildvorlage ----------
+test('Bildvorlage: nur gültige Farben, Positionen und Schriften, sonst die flexunite-Vorgabe', () => {
+  const v = L.VORGABE_EINSTELLUNGEN;
+  assert.deepEqual([v.bildAkzent, v.bildGrund, v.bildLogo, v.bildSchrift], ['#8FDC3C', '#050705', 'oben links', 'Schibsted Grotesk']);
+  const e = L.normEinstellungen({ bildAkzent: '#ff8800', bildGrund: 'rot', bildLogo: 'mitte', bildSchrift: 'Serif' });
+  assert.deepEqual([e.bildAkzent, e.bildGrund, e.bildLogo, e.bildSchrift], ['#ff8800', '#050705', 'oben links', 'Serif']);
+  assert.equal(L.normEinstellungen({ bildAkzent: 'javascript:1' }).bildAkzent, '#8FDC3C');
+});
+
+test('schriftfarbeAuf wählt helle Schrift auf dunklem und dunkle auf hellem Grund', () => {
+  assert.equal(L.schriftfarbeAuf('#050705'), '#ffffff');
+  assert.equal(L.schriftfarbeAuf('#ffffff'), '#0b0f09');
+  assert.equal(L.schriftfarbeAuf('#8FDC3C'), '#0b0f09');
+  assert.equal(L.schriftfarbeAuf('kaputt'), '#ffffff');
+});
+
+// ---------- Datensicherung ----------
+const guterEntwurf = { id: 'e1', erstellt: '2026-12-18T10:00:00Z', titel: 'T', varianten: [{ titel: 'A', text: 'Hallo' }], pruefen: [] };
+test('Sicherung: was exportiert wird, kommt beim Import gleich zurück', () => {
+  const daten = { profil: { was: 'IT', wen: 'KMU', tabu: '' }, stil: 'MEINSTIL', einstellungen: L.normEinstellungen({ signatur: 'Mehr auf flexunite.ch' }), entwuerfe: [guterEntwurf] };
+  const text = JSON.stringify(L.baueSicherung(daten, '2026-12-18T12:00:00Z'));
+  const r = L.leseSicherung(text);
+  assert.equal(r.erstellt, '2026-12-18T12:00:00Z');
+  assert.deepEqual(r.profil, daten.profil);
+  assert.equal(r.stil, 'MEINSTIL');
+  assert.equal(r.einstellungen.signatur, 'Mehr auf flexunite.ch');
+  assert.deepEqual(r.entwuerfe, [guterEntwurf]);
+});
+
+test('leseSicherung weist Fremdes ab und lässt kaputte Entwürfe weg', () => {
+  for (const t of ['', 'kein json', '{}', '{"art":"etwas-anderes"}', '[1,2]']) assert.throws(() => L.leseSicherung(t), /keine Sicherung/, t);
+  const s = L.baueSicherung({ profil: { was: 5, fremd: 'x' }, stil: 7, einstellungen: { emojis: 'quatsch' },
+    entwuerfe: [guterEntwurf, { id: '../boese', varianten: [{ text: 'x' }], pruefen: [] }, { id: 'e2', varianten: [], pruefen: [] }, { id: 'e3', varianten: [{ text: 5 }], pruefen: [] }, null] }, 'jetzt');
+  const r = L.leseSicherung(JSON.stringify(s));
+  assert.deepEqual(r.profil, { was: '', wen: '', tabu: '' });
+  assert.equal(r.stil, '');
+  assert.equal(r.einstellungen.emojis, 'keine');
+  assert.deepEqual(r.entwuerfe.map((e) => e.id), ['e1']);
+});
+
+// ---------- Natürlich statt nach KI ----------
+test('Aufträge verlangen natürliche Sprache und nennen die typischen KI-Muster', () => {
+  const post = L.buildPostPrompt({ stichworte: 'x', ton: 'Fachlich', laenge: 'Mittel', branche: 'IT', profil: {}, stil: 'MEINSTIL', antworten: [] });
+  const fein = L.buildRefinePrompt({ text: 'x', wunsch: 'Natürlicher', profil: {} });
+  const hook = L.buildHookPrompt({ text: 'x', profil: {} });
+  for (const p of [post, fein, hook]) for (const s of ['wie ein Mensch', 'Gedankenstrich', 'Dreierlisten', 'Satzlängen']) assert.ok(p.includes(s), s);
+  assert.ok(post.includes('Die Stilvorlage hat Vorrang'));
+});
+
+test('findeKiMuster markiert verdächtige Stellen mit Grund und Fundstelle', () => {
+  const text = 'In der heutigen schnelllebigen Welt zählt jede Minute \u2013 wirklich.\n\nEs ist nicht nur schnell, sondern auch sicher.\n\n\u2705 Erstens\n\u2705 Zweitens\n\nFazit: Lasst uns eintauchen!';
+  const r = L.findeKiMuster(text);
+  const gruende = r.map((x) => x.grund).join('|');
+  for (const g of ['Gedankenstrich', 'Floskel', 'nicht nur', 'Emoji als Aufzählungszeichen', 'Fazit']) assert.ok(gruende.includes(g), g);
+  assert.ok(r.every((x) => x.stelle && text.includes(x.stelle)));
+  assert.deepEqual(L.findeKiMuster('Am Montag um 7 Uhr klingelte kein Telefon. Wir hatten zwei Wochen vorher geprobt.'), []);
+  assert.deepEqual(L.findeKiMuster(null), []);
+});
