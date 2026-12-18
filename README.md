@@ -54,6 +54,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | In Teams füllt jetzt jede Seite die ganze Fläche |
 | 18.12.2026 | Breite Bildschirme besser genutzt: «Neuer Post» mit Tipps und letzten Entwürfen rechts, Rückfragen nebeneinander, Einstellungen in zwei Spalten, Kalender und Kommentar-Helfer breiter. Die Teams-App hat jetzt alle neuen Funktionen (Hook-Check, Karussell, Kalender, Kommentar-Helfer, Serien, Anfragen, Datensicherung), Logo nur noch einmal im Kopf |
 | 18.12.2026 | SharePoint-App für Microsoft Teams: in der linken Leiste anheftbar, eigener Anthropic-Schlüssel pro Person, Daten im eigenen OneDrive, kein Server nötig. Anleitung in [docs/teams.md](docs/teams.md) |
 | 18.12.2026 | Alle Befunde der unabhängigen Prüfung behoben. Web-App: Rückfragen, Themensuche, Hook-Check, Karussell, Kommentare und Überarbeiten zählen gegen ein Tageslimit von 40 pro Person, Themen werden je Suchgebiet eine Woche lang zwischengespeichert, lange Antworten kommen vollständig an, strenge Sicherheitsregeln für den Browser, neue Konten nur mit Einladung. Beide Versionen: Kalender plant erst beim Verlassen des Datumsfelds, Kommentar-Helfer erkennt das Stichwort nur als ganzes Wort und nennt das richtige Angebot, feste Hashtags zählen zur erlaubten Zahl, Folgennummern zählen nur Gepostetes |
