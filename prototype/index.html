@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LinkedIn Post Generator</title>
+<meta name="claude:search" content="Ein Werkzeug, das aus Stichworten LinkedIn-Posts auf Deutsch schreibt. Man gibt Stichworte ein, beantwortet drei Rückfragen und bekommt drei Varianten zum Kopieren, oder lässt sich aktuelle Themen der IT-Branche mit fertigem Entwurf vorschlagen. Dunkle Oberfläche in Schwarz und Hellgrün mit Menü, Firmenprofil und gespeicherten Entwürfen. Auch bekannt als Post-Generator, Social-Media-Texter oder Content-Assistent.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+  <nav class="side" aria-label="Hauptmenü">
+    <div class="brand">
+      <div class="logo" role="img" aria-label="flexunite"><span>fle</span><svg aria-hidden="true" width="30" height="30" viewBox="0 0 40 40"><path d="M7 9 L27 30 M34 5 L7 34" stroke="#8FDC3C" stroke-width="4.5" fill="none"/><rect x="2" y="4" width="10" height="10" fill="#8FDC3C"/><rect x="29" y="0" width="10" height="10" fill="#8FDC3C"/><rect x="2" y="29" width="10" height="10" fill="#8FDC3C"/><rect x="22" y="25" width="10" height="10" fill="#8FDC3C"/></svg><span>unite</span></div>
+      <p class="tagline">LinkedIn-Posts, die nach dir klingen</p>
+    </div>
+    <div class="menu" id="menu"></div>
+    <p class="storage" id="storage"></p>
+  </nav>
+  <main id="main" tabindex="-1"></main>
+</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
