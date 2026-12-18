@@ -14,6 +14,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
+- **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
@@ -23,6 +24,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Läuft mit Docker auf dem eigenen Rechner, im ganzen Netz erreichbar, mit Aktualisierung über Git |
 | 18.12.2026 | Eigenes App-Logo: das flexunite-X in einer Sprechblase |
 | 18.12.2026 | Bild zu jedem Post mit Logo und Farben von flexunite, mit Download |
 | 18.12.2026 | Schweizer Rechtschreibung: Oberfläche und Posts ohne ß |
@@ -37,6 +39,28 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | 1 | Gehostete Web-App für Kollegen, auch in Teams und SharePoint, Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
+
+## Betrieb mit Docker
+
+Die App läuft auch ausserhalb von Claude, auf einem eigenen Rechner mit Docker. Alle im selben Netz öffnen sie im Browser unter `http://<Rechnername oder IP>:8090`.
+
+```bash
+cp .env.example .env      # danach den Anthropic-API-Schlüssel in .env eintragen
+docker compose up -d --build --wait
+```
+
+- **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel bleibt auf dem Server und gelangt nie in den Browser. Nach einer Änderung an `.env` noch einmal `docker compose up -d` ausführen.
+- **Kosten:** Jeder KI-Aufruf wird über das Anthropic-Konto abgerechnet. `MAX_PRO_STUNDE` begrenzt die Aufrufe (Vorgabe 60). Setze zusätzlich ein Ausgabenlimit in der Anthropic Console.
+- **Zugriff:** Es gibt keine Anmeldung. Wer im selben Netz ist, kann die App benutzen. Nicht ins Internet freigeben.
+- **Speicher:** Profil und Entwürfe liegen im Browser des jeweiligen Geräts.
+
+### Aktualisieren
+
+Auf Windows holt ein Befehl den neuesten Stand von `main` und baut die App nur neu, wenn es etwas Neues gibt. Startet die neue Fassung nicht, läuft die alte weiter.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File aktualisieren.ps1
+```
 
 ## Prototyp
 
@@ -53,7 +77,7 @@ cd prototype
 node --test test/logic.test.js
 ```
 
-Die Seite läuft nur innerhalb von Claude, weil sie Claude über die Artifact-Laufzeit aufruft.
+In Claude ruft die Seite Claude über die Artifact-Laufzeit auf. Beim Betrieb mit Docker übernimmt das der kleine Server in `server/`, die Dateien in `prototype/` bleiben dieselben. Tests des Servers: `cd server && npm ci && npm test`.
 
 ## Dokumente
 

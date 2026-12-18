@@ -5,4 +5,4 @@
 - **Sprache:** Oberfläche, Dokumente und Commit-Nachrichten auf Deutsch.
 - **Gestaltung:** flexunite-Look, fast schwarzer Grund, Hellgrün `#8FDC3C` als einzige Akzentfarbe, Schrift Schibsted Grotesk, eckige Knoten aus dem Logo als Motiv.
 - **Ehrlichkeit:** Die App darf keine Zahlen, Kunden, Namen oder Zitate erfinden. Diese Regel in den Aufträgen an die KI nie abschwächen.
-- **Tests:** Logik testgetrieben entwickeln. Vor jedem Commit `cd prototype && node --test test/logic.test.js`.
+- **Tests:** Logik testgetrieben entwickeln. Vor jedem Commit `cd prototype && node --test test/logic.test.js`, bei Änderungen an `server/` auch `cd server && npm ci && npm test`.
