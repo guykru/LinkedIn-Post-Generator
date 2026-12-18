@@ -6,7 +6,7 @@ const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
 VIEWS.push(['einstellungen', 'Einstellungen']);
-const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Neu schreiben'];
+const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Natürlicher', 'Neu schreiben'];
 
 const state = {
   view: 'neu', step: 1,
@@ -20,6 +20,7 @@ const state = {
   schluessel: null,
   gruendlichkeit: L.GRUENDLICHKEIT[0],
   version: null,
+  verbrauch: null, pin: null, gesperrt: false, sicherung: null,
 };
 let busy = null;      // Text der laufenden Arbeit oder null
 let err = null;       // Fehlermeldung oder null
@@ -56,6 +57,7 @@ function fail(e) {
   const code = e && e.code;
   if (code === 'not_granted') return 'Claude ist für diese Seite nicht freigegeben. Erlaube den Zugriff, wenn die Seite danach fragt, und versuche es noch einmal.';
   if (code === 'rate_limited') return 'Dein Claude-Limit ist gerade erreicht. Versuche es in ein paar Minuten noch einmal.';
+  if (code === 'pin_noetig') { state.gesperrt = true; return 'Diese App ist mit einer PIN geschützt. Lade die Seite neu und gib die PIN ein.'; }
   if (code === 'no_claude') return 'Claude ist in dieser Ansicht nicht erreichbar. Öffne die Seite direkt in Claude, während du angemeldet bist.';
   return (e && e.message) || 'Das hat nicht geklappt. Versuche es noch einmal.';
 }
@@ -218,7 +220,7 @@ async function deleteDraft(id) {
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
-  if (view === 'einstellungen' && SERVER) ladeVersion();
+  if (view === 'einstellungen' && SERVER) { ladeVersion(); ladeVerbrauch(); }
   if (view === 'entwuerfe' || view === 'profil' || view === 'einstellungen') frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
@@ -257,7 +259,7 @@ function writePost(thema) {
 }
 function refine(wunsch) {
   const r = state.result; if (!r) return;
-  run('Claude überarbeitet den Post: ' + wunsch, async () => {
+  run('Claude überarbeitet den Post: ' + wunsch.split(':')[0], async () => {
     const s = await needSample();
     const target = document.getElementById('post');
     const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil, einstellungen: state.e }),
@@ -393,85 +395,96 @@ function deleteSchluessel() {
 }
 
 // ---------- Bild zum Post ----------
-const BILD = { size: 1200, pad: 96, bg: '#050705', glow: '#1a2a0c', green: '#8FDC3C', white: '#ffffff', font: '"Schibsted Grotesk", system-ui, sans-serif' };
-function drawX(ctx, x, y, s) { // das Knoten-X aus dem Logo, s = Kantenlänge
+const BILD = { size: 1200, pad: 96 };
+const SCHRIFTEN = { 'Schibsted Grotesk': '"Schibsted Grotesk", system-ui, sans-serif', Serif: 'Georgia, "Times New Roman", serif', Mono: 'ui-monospace, Consolas, "Courier New", monospace' };
+// Farben, Schrift und Logo-Platz aus den Einstellungen. Die Vorgabe ist der flexunite-Look.
+function vorlage() {
+  const e = state.e;
+  return { bg: e.bildGrund, green: e.bildAkzent, white: L.schriftfarbeAuf(e.bildGrund), font: SCHRIFTEN[e.bildSchrift] || SCHRIFTEN['Schibsted Grotesk'],
+    unten: e.bildLogo.startsWith('unten'), rechts: e.bildLogo.endsWith('rechts') };
+}
+function grund(ctx, V, W, H, mx, my) {
+  ctx.globalAlpha = 1; ctx.textAlign = 'left';
+  ctx.fillStyle = V.bg; ctx.fillRect(0, 0, W, H);
+  const g = ctx.createRadialGradient(W * mx, H * my, 0, W * mx, H * my, W * 0.75);
+  g.addColorStop(0, V.green + '24'); g.addColorStop(1, V.green + '00');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+}
+function drawX(ctx, x, y, s, V) { // das Knoten-X aus dem Logo, s = Kantenlänge
   const u = s / 40;
-  ctx.strokeStyle = BILD.green; ctx.fillStyle = BILD.green; ctx.lineWidth = 4.5 * u;
+  ctx.strokeStyle = V.green; ctx.fillStyle = V.green; ctx.lineWidth = 4.5 * u;
   ctx.beginPath(); ctx.moveTo(x + 7 * u, y + 9 * u); ctx.lineTo(x + 27 * u, y + 30 * u);
   ctx.moveTo(x + 34 * u, y + 5 * u); ctx.lineTo(x + 7 * u, y + 34 * u); ctx.stroke();
   for (const [rx, ry] of [[2, 4], [29, 0], [2, 29], [22, 25]]) ctx.fillRect(x + rx * u, y + ry * u, 10 * u, 10 * u);
 }
-function drawLogo(ctx, x, y, size) { // Wortmarke: fle + X + unite, y = Grundlinie
-  ctx.font = '800 ' + size + 'px ' + BILD.font; ctx.fillStyle = BILD.white; ctx.textBaseline = 'alphabetic';
-  ctx.fillText('fle', x, y);
+// Wortmarke: fle + X + unite, y = Grundlinie. Mit rechts = true endet sie bei x. Die Wortmarke bleibt immer in ihrer eigenen Schrift.
+function drawLogo(ctx, x, y, size, V, rechts) {
+  ctx.font = '800 ' + size + 'px ' + SCHRIFTEN['Schibsted Grotesk']; ctx.fillStyle = V.white; ctx.textBaseline = 'alphabetic'; ctx.textAlign = 'left';
   const w1 = ctx.measureText('fle').width; const xs = size * 1.05;
-  drawX(ctx, x + w1 + size * 0.03, y - xs * 0.86, xs);
-  ctx.fillStyle = BILD.white; ctx.fillText('unite', x + w1 + xs + size * 0.04, y);
+  if (rechts) x -= w1 + xs + size * 0.04 + ctx.measureText('unite').width;
+  ctx.fillText('fle', x, y);
+  drawX(ctx, x + w1 + size * 0.03, y - xs * 0.86, xs, V);
+  ctx.fillStyle = V.white; ctx.fillText('unite', x + w1 + xs + size * 0.04, y);
 }
 async function drawBild(canvas, zeile) {
-  const S = BILD.size, P = BILD.pad; canvas.width = S; canvas.height = S;
+  const S = BILD.size, P = BILD.pad; canvas.width = S; canvas.height = S; const V = vorlage();
   try { await Promise.all([document.fonts.load('900 96px "Schibsted Grotesk"'), document.fonts.load('800 56px "Schibsted Grotesk"')]); } catch { /* Ersatzschrift */ }
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = BILD.bg; ctx.fillRect(0, 0, S, S);
-  const g = ctx.createRadialGradient(S * 0.55, S * 0.5, 0, S * 0.55, S * 0.5, S * 0.7);
-  g.addColorStop(0, BILD.glow); g.addColorStop(1, 'rgba(5,7,5,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
-  drawLogo(ctx, P, P + 50, 60);
+  grund(ctx, V, S, S, 0.55, 0.5);
+  drawLogo(ctx, V.rechts ? S - P : P, V.unten ? S - P : P + 50, 60, V, V.rechts);
   // Schlagzeile: grösste Schrift, mit der sie in höchstens sechs Zeilen passt
   let size = 112, lines = [];
   for (; size >= 56; size -= 8) {
-    ctx.font = '900 ' + size + 'px ' + BILD.font;
+    ctx.font = '900 ' + size + 'px ' + V.font;
     lines = L.wrapText(zeile, S - 2 * P, (t) => ctx.measureText(t).width);
     if (lines.length <= 6 && lines.every((t) => ctx.measureText(t).width <= S - 2 * P)) break;
   }
   const lh = size * 1.12; const blockH = lines.length * lh;
-  let y = Math.max(P + 170, (S - blockH) / 2 + size * 0.2);
-  ctx.fillStyle = BILD.white; ctx.textBaseline = 'alphabetic';
+  let y = Math.max(P + (V.unten ? 90 : 170), (S - blockH) / 2 + size * 0.2 - (V.unten ? 40 : 0));
+  ctx.fillStyle = V.white; ctx.textBaseline = 'alphabetic';
   for (const t of lines.slice(0, 7)) { ctx.fillText(t, P, y + size * 0.8); y += lh; }
-  // Knotenlinie unten, das Motiv aus dem Logo
-  const by = S - P - 14; ctx.fillStyle = BILD.green; ctx.fillRect(P, by, 28, 28);
+  // Knotenlinie, das Motiv aus dem Logo: gegenüber vom Logo
+  const by = V.unten ? P - 14 : S - P - 14; ctx.fillStyle = V.green; ctx.fillRect(P, by, 28, 28);
   ctx.fillRect(P + 28, by + 11, S - 2 * P - 56, 6); ctx.fillRect(S - P - 28, by, 28, 28);
 }
 // ---------- Karussell: Folien im Hochformat 4:5 ----------
 const FOLIE = { w: 1080, h: 1350, pad: 88 };
 async function drawFolie(canvas, folie, i, n) {
-  const { w: W, h: H, pad: P } = FOLIE; canvas.width = W; canvas.height = H;
+  const { w: W, h: H, pad: P } = FOLIE; canvas.width = W; canvas.height = H; const V = vorlage();
   try { await Promise.all(['900 96px', '800 48px', '500 44px'].map((f) => document.fonts.load(f + ' "Schibsted Grotesk"'))); } catch { /* Ersatzschrift */ }
   const ctx = canvas.getContext('2d'); const breit = W - 2 * P; const erste = i === 0;
-  ctx.fillStyle = BILD.bg; ctx.fillRect(0, 0, W, H);
-  const g = ctx.createRadialGradient(W * 0.6, H * 0.42, 0, W * 0.6, H * 0.42, W * 0.85);
-  g.addColorStop(0, BILD.glow); g.addColorStop(1, 'rgba(5,7,5,0)');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  drawLogo(ctx, P, P + 40, 46);
-  ctx.font = '600 34px ' + BILD.font; ctx.fillStyle = '#8d9c80'; ctx.textAlign = 'right';
-  ctx.fillText((i + 1) + ' / ' + n, W - P, P + 40); ctx.textAlign = 'left';
+  grund(ctx, V, W, H, 0.6, 0.42);
+  drawLogo(ctx, V.rechts ? W - P : P, P + 40, 46, V, V.rechts);
+  ctx.font = '600 34px ' + V.font; ctx.fillStyle = V.white; ctx.globalAlpha = 0.55; ctx.textAlign = V.rechts ? 'left' : 'right';
+  ctx.fillText((i + 1) + ' / ' + n, V.rechts ? P : W - P, P + 40); ctx.textAlign = 'left'; ctx.globalAlpha = 1;
   // Titel: so gross, wie er in fünf Zeilen passt
   let size = erste ? 124 : 88, titel = [];
   for (; size >= 52; size -= 6) {
-    ctx.font = '900 ' + size + 'px ' + BILD.font;
+    ctx.font = '900 ' + size + 'px ' + V.font;
     titel = L.wrapText(folie.titel, breit, (t) => ctx.measureText(t).width);
     if (titel.length <= 5 && titel.every((t) => ctx.measureText(t).width <= breit)) break;
   }
-  ctx.font = '500 44px ' + BILD.font;
+  ctx.font = '500 44px ' + V.font;
   const text = L.wrapText(folie.text, breit, (t) => ctx.measureText(t).width).slice(0, 9);
   const hoehe = titel.length * size * 1.1 + (text.length ? 44 + text.length * 62 : 0);
   let y = Math.max(P + 150, erste ? (H - hoehe) / 2 - 20 : P + 210);
-  if (!erste) { ctx.fillStyle = BILD.green; ctx.fillRect(P, y - 56, 28, 28); }
-  ctx.fillStyle = BILD.white; ctx.font = '900 ' + size + 'px ' + BILD.font;
+  if (!erste) { ctx.fillStyle = V.green; ctx.fillRect(P, y - 56, 28, 28); }
+  ctx.fillStyle = V.white; ctx.font = '900 ' + size + 'px ' + V.font;
   for (const t of titel) { ctx.fillText(t, P, y + size * 0.82); y += size * 1.1; }
-  y += 44; ctx.font = '500 44px ' + BILD.font; ctx.fillStyle = '#c9d4bf';
+  y += 44; ctx.font = '500 44px ' + V.font; ctx.globalAlpha = 0.8;
   for (const t of text) { ctx.fillText(t, P, y + 36); y += 62; }
+  ctx.globalAlpha = 1;
   // Knotenlinie unten: ein Knoten je Folie, gefüllt bis zur aktuellen
   const by = H - P - 14; const schritt = n > 1 ? (breit - 28) / (n - 1) : 0;
-  ctx.fillStyle = '#2a3620'; ctx.fillRect(P + 14, by + 11, breit - 28, 6);
-  ctx.fillStyle = BILD.green; ctx.fillRect(P + 14, by + 11, schritt * i, 6);
+  ctx.fillStyle = V.white; ctx.globalAlpha = 0.18; ctx.fillRect(P + 14, by + 11, breit - 28, 6); ctx.globalAlpha = 1;
+  ctx.fillStyle = V.green; ctx.fillRect(P + 14, by + 11, schritt * i, 6);
   for (let k = 0; k < n; k++) {
     const x = P + schritt * k;
-    ctx.fillStyle = k <= i ? BILD.green : BILD.bg; ctx.fillRect(x, by, 28, 28);
-    if (k > i) { ctx.strokeStyle = '#4a5a3c'; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, by + 1.5, 25, 25); }
+    ctx.fillStyle = k <= i ? V.green : V.bg; ctx.fillRect(x, by, 28, 28);
+    if (k > i) { ctx.strokeStyle = V.white; ctx.globalAlpha = 0.35; ctx.lineWidth = 3; ctx.strokeRect(x + 1.5, by + 1.5, 25, 25); ctx.globalAlpha = 1; }
   }
   if (i === n - 1 && state.e.signatur) {
-    ctx.font = '700 38px ' + BILD.font; ctx.fillStyle = BILD.green;
+    ctx.font = '700 38px ' + V.font; ctx.fillStyle = V.green;
     ctx.fillText(L.wrapText(state.e.signatur, breit, (t) => ctx.measureText(t).width)[0] || '', P, by - 44);
   }
 }
@@ -567,6 +580,8 @@ function viewNeu() {
 function viewResult() {
   const r = state.result; const v = r.varianten[state.v] || r.varianten[0];
   if (typeof v.bildzeile !== 'string') v.bildzeile = L.bildzeileOderErsterSatz(v);
+  const gesperrt = L.findeVerbotene(v.text, state.e.verboten);
+  const muster = L.findeKiMuster(v.text);
   return h('div', { class: 'col' }, r.ausThema ? null : steps(),
     h('div', null, h('h1', null, 'Dein Post in drei Varianten'), h('p', { class: 'lead' }, 'Jede Variante beginnt anders. Der erste Satz entscheidet, ob jemand weiterliest.')),
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Variante' }, r.varianten.map((x, i) =>
@@ -592,7 +607,15 @@ function viewResult() {
         statusBlock(),
         h('div', { class: 'card check' }, h('h2', null, 'Bitte vor dem Posten prüfen'),
           r.pruefen.length ? h('ul', null, r.pruefen.map((p) => h('li', null, p))) : h('p', { class: 'small' }, 'Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.'),
+          gesperrt.length ? h('p', { class: 'notice' }, 'Im Text stehen Wörter, die ihr nicht verwenden wollt: ' + gesperrt.join(', ') + '.') : null,
           r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
+        h('div', { class: 'card' }, h('h2', null, 'Klingt das nach KI?'),
+          muster.length ? [
+            h('p', { class: 'small' }, 'An diesen Stellen erkennen Leser oft Maschinentext:'),
+            h('ul', { class: 'funde' }, muster.map((m) => h('li', null, h('span', null, '«' + m.stelle + '»'), h('small', null, m.grund)))),
+            h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => refine('Natürlicher: Schreib diese Stellen so um, wie ein Mensch sie sagen würde: ' + muster.map((m) => '«' + m.stelle + '»').join(', ')) }, 'Diese Stellen umschreiben'),
+          ] : h('p', { class: 'small' }, 'Keine der typischen Muster gefunden: keine Gedankenstriche, Floskeln oder Emoji-Listen.'),
+          h('p', { class: 'dim' }, 'Die Prüfung kennt nur bekannte Muster. Am natürlichsten wird der Text mit deiner Stilvorlage im Firmenprofil und eigenen Einzelheiten in den Rückfragen.')),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
 }
@@ -665,9 +688,9 @@ function viewProfil() {
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveProfil }, 'Profil speichern')));
 }
 function setze(feld, wert) { state.e[feld] = wert; dirty.e = true; }
-function zeile(id, label, feld, placeholder, hilfe) {
+function zeile(id, label, feld, placeholder, hilfe, max) {
   return h('div', { class: 'field' }, h('label', { for: id }, label),
-    h('input', { type: 'text', id, value: state.e[feld], maxlength: '200', placeholder, oninput: (e) => setze(feld, e.target.value) }),
+    h('input', { type: 'text', id, value: state.e[feld], maxlength: max || '200', placeholder, oninput: (e) => setze(feld, e.target.value) }),
     hilfe ? h('p', { class: 'dim' }, hilfe) : null);
 }
 function schreibvorgaben() {
@@ -683,7 +706,145 @@ function schreibvorgaben() {
       chips('Emojis', L.EMOJIS, e.emojis, (o) => setze('emojis', o)),
       chips('Hashtags pro Post', ['0', '1', '2', '3', '4', '5'], String(e.hashtagZahl), (o) => setze('hashtagZahl', Number(o)))),
     e.hashtagZahl > 0 ? zeile('e-fest', 'Feste Hashtags der Firma', 'hashtagsFest', 'z. B. flexunite ITBetrieb', 'Stehen in jedem Post und zählen zur Anzahl oben. Mit Leerzeichen trennen.') : null,
-    zeile('e-signatur', 'Feste Schlusszeile', 'signatur', 'z. B. Mehr auf flexunite.ch', 'Steht als eigene Zeile am Ende jedes Posts, vor den Hashtags, und auf der letzten Karussell-Folie. Leer lassen für keine.'));
+    zeile('e-signatur', 'Feste Schlusszeile', 'signatur', 'z. B. Mehr auf flexunite.ch', 'Steht als eigene Zeile am Ende jedes Posts, vor den Hashtags, und auf der letzten Karussell-Folie. Leer lassen für keine.'),
+    h('div', { class: 'trenner' }),
+    h('div', null, h('h2', null, 'Sprache und Wörter')),
+    h('div', { class: 'split' },
+      chips('Sprache der Posts', L.SPRACHEN, e.sprache, (o) => setze('sprache', o)),
+      e.sprache === 'Englisch' ? null : chips('Anrede der Leser', L.ANREDEN, e.anrede, (o) => setze('anrede', o))),
+    e.sprache === 'Beides' ? h('p', { class: 'dim' }, 'Jeder Post enthält zuerst den deutschen, dann den englischen Text. Er wird dadurch doppelt so lang.') : null,
+    zeile('e-verboten', 'Verbotene Wörter', 'verboten', 'z. B. Synergie, Gamechanger, disruptiv', 'Mit Komma trennen. Steht eines trotzdem im Text, warnt die App beim Ergebnis.', '400'),
+    zeile('e-lieblinge', 'Lieblingsbegriffe', 'lieblinge', 'z. B. Betriebssicherheit, digitaler Arbeitsplatz', 'Begriffe, die eure Firma gern verwendet. Claude nutzt sie, wo sie passen.', '400'));
+}
+function bildvorlage() {
+  const e = state.e; const v = L.VORGABE_EINSTELLUNGEN;
+  const farbe = (id, label, feld) => h('div', { class: 'field' }, h('label', { for: id }, label),
+    h('div', { class: 'row' }, h('input', { type: 'color', id, value: e[feld], oninput: (ev) => { setze(feld, ev.target.value); document.getElementById(id + '-wert').textContent = ev.target.value.toUpperCase(); zeichneMuster(); } }), h('span', { class: 'dim', id: id + '-wert' }, e[feld].toUpperCase())));
+  const eigen = ['bildAkzent', 'bildGrund', 'bildLogo', 'bildSchrift'].some((k) => e[k] !== v[k]);
+  return h('div', { class: 'panel' },
+    h('div', null, h('h2', null, 'Bildvorlage'), h('p', { class: 'small' }, 'Gilt für das Bild zum Post und für die Karussell-Folien.')),
+    h('div', { class: 'vorlage' },
+      h('canvas', { id: 'muster', class: 'bild', width: '1200', height: '1200', role: 'img', 'aria-label': 'Vorschau der Bildvorlage' }),
+      h('div', { class: 'col' },
+        h('div', { class: 'split' }, farbe('e-akzent', 'Akzentfarbe', 'bildAkzent'), farbe('e-grund', 'Hintergrund', 'bildGrund')),
+        chips('Logo', L.LOGO_POSITIONEN, e.bildLogo, (o) => setze('bildLogo', o)),
+        chips('Schrift', L.BILD_SCHRIFTEN, e.bildSchrift, (o) => setze('bildSchrift', o)),
+        eigen ? h('button', { class: 'btn small', type: 'button', style: 'align-self: flex-start', onclick: () => { for (const k of ['bildAkzent', 'bildGrund', 'bildLogo', 'bildSchrift']) setze(k, v[k]); render(); } }, 'Zurück zum flexunite-Look') : null)));
+}
+function zeichneMuster() { const c = document.getElementById('muster'); if (c) drawBild(c, 'Die beste Migration ist die, die niemand bemerkt'); }
+
+// ---------- Datensicherung ----------
+async function exportiere() {
+  try {
+    const daten = L.baueSicherung({ profil: state.profil, stil: state.stil, einstellungen: state.e, entwuerfe: state.drafts }, new Date().toISOString());
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!dl) throw new Error('nicht verfügbar');
+    await dl.save({ filename: 'linkedin-post-generator-sicherung-' + today() + '.json', data: new Blob([JSON.stringify(daten, null, 1)], { type: 'application/json' }) });
+    err = null; hint = 'Sicherung gespeichert: Profil, Stilvorlage, Einstellungen und ' + state.drafts.length + ' Entwürfe.';
+  } catch { hint = null; err = 'Die Sicherung liess sich hier nicht speichern.'; }
+  render();
+}
+async function waehleSicherung(datei) {
+  state.sicherung = null; hint = null; err = null;
+  try { if (datei) state.sicherung = L.leseSicherung(await datei.text()); } catch (e) { err = e.message; }
+  render();
+}
+function importiere() {
+  const s = state.sicherung; if (!s) return;
+  run('Die Sicherung wird eingespielt', async () => {
+    state.profil = s.profil; state.stil = s.stil; state.e = s.einstellungen;
+    await saveProfil(); if (err) throw new Error(err);
+    await saveEinstellungen(); if (err) throw new Error(err);
+    for (const d of s.entwuerfe) await saveDraft(d);
+    state.drafts.sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+    state.sicherung = null;
+    hint = 'Sicherung eingespielt: Profil, Stilvorlage, Einstellungen und ' + s.entwuerfe.length + ' Entwürfe.';
+  });
+}
+function sicherungKarte() {
+  const s = state.sicherung;
+  return h('div', { class: 'card' }, h('h2', null, 'Datensicherung'),
+    h('p', { class: 'small' }, 'Eine Datei mit Firmenprofil, Stilvorlage, Einstellungen und allen Entwürfen. Der API-Schlüssel ist nicht darin.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: exportiere }, 'Sicherung herunterladen'),
+      h('label', { class: 'btn', for: 'import' }, 'Sicherung einspielen …'),
+      h('input', { type: 'file', id: 'import', accept: 'application/json,.json', class: 'versteckt', onchange: (e) => waehleSicherung(e.target.files[0]) })),
+    s ? h('div', { class: 'notice' },
+      h('p', null, 'Sicherung' + (s.erstellt ? ' vom ' + new Date(s.erstellt).toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' }) : '') + ' mit ' + s.entwuerfe.length + ' Entwürfen. Einspielen ersetzt Firmenprofil, Stilvorlage und Einstellungen. Entwürfe kommen dazu, gleiche werden überschrieben.'),
+      h('div', { class: 'row', style: 'margin-top: 10px' },
+        h('button', { class: 'btn primary small', type: 'button', disabled: !!busy, onclick: importiere }, 'Jetzt einspielen'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { state.sicherung = null; render(); } }, 'Abbrechen'))) : null);
+}
+
+// ---------- Modell, Kosten und PIN (nur eigener Server) ----------
+async function ladeVerbrauch() {
+  try { state.verbrauch = await SERVER.verbrauch(); } catch { return; }
+  const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  if (state.view === 'einstellungen' && !tippt && !busy) render();
+}
+function saveKi(modell) {
+  const feld = document.getElementById('limit');
+  const monatslimit = feld ? Number(String(feld.value).replace(',', '.')) || 0 : state.verbrauch.monatslimit;
+  run('Modell und Monatslimit werden gespeichert', async () => {
+    state.verbrauch = await SERVER.setzeKi({ modell: modell || state.verbrauch.modell, monatslimit });
+    hint = 'Gespeichert. Es gilt ab dem nächsten Aufruf.';
+  });
+}
+const usd = (n) => n.toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' USD';
+function kostenKarte() {
+  const v = state.verbrauch; if (!v) return null;
+  const anteil = v.monatslimit > 0 ? Math.min(100, Math.round(v.kosten / v.monatslimit * 100)) : 0;
+  const monat = new Date(v.monat + '-15').toLocaleString('de-CH', { month: 'long', year: 'numeric' });
+  return h('div', { class: 'card' }, h('h2', null, 'Modell und Kosten'),
+    h('div', { class: 'verbrauch' },
+      h('div', { class: 'zahl' }, usd(v.kosten), h('span', null, v.monatslimit > 0 ? ' von ' + usd(v.monatslimit) : ' im ' + monat)),
+      v.monatslimit > 0 ? h('div', { class: 'meter' + (anteil >= 90 ? ' voll' : ''), role: 'img', 'aria-label': anteil + ' Prozent des Monatslimits verbraucht' }, h('span', { style: 'width: ' + anteil + '%' })) : null,
+      h('p', { class: 'dim' }, monat + ': ' + v.aufrufe + ' Aufrufe. Geschätzt aus den verbrauchten Tokens und den Listenpreisen, ohne Gebühren für die Websuche. Massgebend ist die Abrechnung in der Anthropic Console.')),
+    h('div', { class: 'field', role: 'group', 'aria-label': 'Modell' }, h('div', { class: 'legend' }, 'Modell'),
+      h('div', { class: 'modelle' }, v.modelle.map((m) => h('button', { class: 'modell', type: 'button', disabled: !!busy || !v.aenderbar, 'aria-pressed': String(m.id === v.modell), onclick: () => saveKi(m.id) },
+        h('strong', null, m.name), h('span', null, m.hinweis), h('small', null, m.eingabe + ' / ' + m.ausgabe + ' USD je Mio. Tokens'))))),
+    v.aenderbar ? [
+      h('div', { class: 'field', style: 'max-width: 260px' }, h('label', { for: 'limit' }, 'Monatslimit in US-Dollar'),
+        h('input', { type: 'number', id: 'limit', min: '0', max: '100000', step: '1', value: String(v.monatslimit || ''), placeholder: 'kein Limit', onkeydown: (e) => { if (e.key === 'Enter') saveKi(); } })),
+      h('p', { class: 'dim' }, 'Ist das Limit erreicht, schreibt die App bis zum Monatsende keine Posts mehr. Leer oder 0 heisst: kein Limit.'),
+      h('button', { class: 'btn small', type: 'button', style: 'align-self: flex-start', disabled: !!busy, onclick: () => saveKi() }, 'Limit speichern'),
+    ] : h('p', { class: 'dim' }, 'Modell und Limit lassen sich nur auf dem Rechner ändern, auf dem die App läuft: http://localhost:8091/#einstellungen.'));
+}
+function savePin(entfernen) {
+  const feld = document.getElementById('pin-neu');
+  run(entfernen ? 'Die PIN wird entfernt' : 'Die PIN wird gespeichert', async () => {
+    state.pin = entfernen ? await SERVER.pin.entfernen() : await SERVER.pin.setzen(feld.value.trim());
+    hint = entfernen ? 'Die PIN ist entfernt. Jeder im Netz kann die App wieder öffnen.' : 'PIN gespeichert. Andere Geräte im Netz fragen ab jetzt danach, 30 Tage lang einmal pro Browser.';
+  });
+}
+function pinKarte() {
+  const p = state.pin; if (!p) return null;
+  return h('div', { class: 'card' }, h('h2', null, 'Zugriffsschutz mit PIN'),
+    h('p', { class: 'small' }, p.gesetzt ? 'Eine PIN ist gesetzt. Andere Geräte im Netz müssen sie eingeben, bevor sie Entwürfe sehen oder Posts schreiben.' : 'Ohne PIN kann jeder im selben Netz die App öffnen.'),
+    p.aenderbar ? [
+      h('div', { class: 'field', style: 'max-width: 260px' }, h('label', { for: 'pin-neu' }, p.gesetzt ? 'Neue PIN' : 'PIN festlegen'),
+        h('input', { type: 'password', id: 'pin-neu', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', placeholder: '4 bis 12 Ziffern', onkeydown: (e) => { if (e.key === 'Enter') savePin(false); } })),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => savePin(false) }, 'PIN speichern'),
+        p.gesetzt ? h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => savePin(true) }, 'PIN entfernen') : null),
+      h('p', { class: 'dim' }, 'Auf diesem Rechner (localhost:8091) braucht es nie eine PIN, damit du dich nicht aussperrst. Die PIN hält Neugierige fern. Die Verbindung im Netz bleibt unverschlüsselt.'),
+    ] : h('p', { class: 'dim' }, 'Die PIN lässt sich nur auf dem Rechner ändern, auf dem die App läuft: http://localhost:8091/#einstellungen.'));
+}
+function entsperren() {
+  const feld = document.getElementById('pin');
+  run('Die PIN wird geprüft', async () => {
+    await SERVER.pin.anmelden(feld.value.trim());
+    location.reload();
+  });
+}
+function viewGesperrt() {
+  return h('div', { class: 'col' },
+    h('div', null, h('h1', null, 'Diese App ist geschützt'), h('p', { class: 'lead' }, 'Gib die PIN ein, die auf dem Rechner mit der App festgelegt wurde.')),
+    h('div', { class: 'panel', style: 'max-width: 360px' },
+      h('div', { class: 'field' }, h('label', { for: 'pin' }, 'PIN'),
+        h('input', { type: 'password', id: 'pin', inputmode: 'numeric', autocomplete: 'off', maxlength: '12', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') entsperren(); } })),
+      statusBlock(),
+      h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: entsperren }, 'Entsperren')));
 }
 function viewEinstellungen() {
   const s = state.schluessel;
@@ -691,6 +852,7 @@ function viewEinstellungen() {
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
     schreibvorgaben(),
+    bildvorlage(),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern')),
     s ? h('div', { class: 'card' }, h('h2', null, 'Anthropic-API-Schlüssel'),
@@ -709,14 +871,17 @@ function viewEinstellungen() {
       h('div', { class: 'chips', role: 'group', 'aria-label': 'Gründlichkeit' }, L.GRUENDLICHKEIT.map((g) =>
         h('button', { class: 'chip', type: 'button', disabled: !!busy, 'aria-pressed': String(g === state.gruendlichkeit), onclick: () => saveGruendlichkeit(g) }, g + (g === L.GRUENDLICHKEIT[0] ? ' (Standard)' : '')))),
       h('p', { class: 'dim' }, 'Gilt für alle Geräte. Rückfragen und Themensuche sind davon nicht betroffen.')) : null,
+    SERVER ? kostenKarte() : null,
+    SERVER ? pinKarte() : null,
+    sicherungKarte(),
     SERVER ? versionBlock() : null);
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
   $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
-  $main.replaceChildren(view());
-  redrawBild(); redrawFolien();
+  $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
+  redrawBild(); redrawFolien(); zeichneMuster();
 }
 
 // ---------- Start ----------
@@ -734,7 +899,10 @@ function start(saved) {
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
   initStore();
-  if (SERVER) { ladeEinstellungen(); ladeVersion(); addEventListener('focus', frischeAuf); }
+  if (SERVER) {
+    ladeEinstellungen(); ladeVersion(); ladeVerbrauch(); addEventListener('focus', frischeAuf);
+    SERVER.pin.status().then((p) => { state.pin = p; state.gesperrt = p.gesetzt && !p.angemeldet; render(); }, () => {});
+  }
 }
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => JSON.parse(JSON.stringify({ view: state.view, step: state.step, f: state.f, fragen: state.fragen, antworten: state.antworten, result: state.result, v: state.v, meinung: state.meinung, profil: dirty.profil ? state.profil : undefined, stil: dirty.stil ? state.stil : undefined })));

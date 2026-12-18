@@ -14,6 +14,10 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor. Ein Klick ersetzt nur die erste Zeile.
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
 - **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags, feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
+- **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
+- **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
+- **Bildvorlage:** Akzentfarbe, Hintergrund, Platz des Logos und Schrift für Bild und Karussell, mit Vorschau.
+- **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
@@ -32,6 +36,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Posts klingen natürlicher: Regeln gegen typische KI-Muster und die Prüfung «Klingt das nach KI?» mit Umschreiben auf Knopfdruck |
+| 18.12.2026 | Mehr Einstellungen: Sprache und Anrede, verbotene Wörter und Lieblingsbegriffe, Bildvorlage, Datensicherung. Mit Docker zusätzlich Modellwahl, Monatslimit mit Verbrauchsanzeige und Zugriffsschutz mit PIN |
 | 18.12.2026 | Hook-Check für den ersten Satz, Karussell-PDF aus jedem Post, Einstellungen für Emojis, Hashtags und feste Schlusszeile |
 | 18.12.2026 | Beim Betrieb mit Docker: Gründlichkeit von Claude unter «Einstellungen» wählbar, Standard ist Hoch |
 | 18.12.2026 | Beim Betrieb mit Docker: Firmenprofil und Entwürfe liegen zentral auf dem Server, alle Geräte sehen dieselben Daten |
@@ -65,13 +71,15 @@ Die App läuft auch ausserhalb von Claude, auf einem eigenen Rechner mit Docker.
 docker compose up -d --build --wait
 ```
 
-![Einstellungen: Schreibvorgaben, API-Schlüssel, Gründlichkeit und Version](docs/images/einstellungen.png)
+![Einstellungen: Vorgaben, Emojis, Hashtags, Sprache, Wörter und Bildvorlage](docs/images/einstellungen.png)
 
 - **Schlüssel eintragen:** auf dem Rechner, auf dem die App läuft, `http://localhost:8091/#einstellungen` öffnen, Schlüssel einfügen, «Prüfen und speichern». Er gilt sofort. Von anderen Geräten im Netz geht das absichtlich nicht, weil die App keine Anmeldung hat. Die Adresse 8091 nie im Netz freigeben.
 - **Schlüssel:** Ohne Anthropic-API-Schlüssel startet die App, kann aber keine Posts schreiben und sagt das auch. Der Schlüssel liegt unverschlüsselt im Docker-Volume `daten` auf dem Server und wird nie an den Browser zurückgegeben. Er lässt sich weiterhin auch über `.env` setzen (Vorlage `.env.example`), der in der App gespeicherte hat Vorrang.
-- **Kosten:** Jeder KI-Aufruf wird über das Anthropic-Konto abgerechnet. `MAX_PRO_STUNDE` begrenzt die Aufrufe (Vorgabe 60). Setze zusätzlich ein Ausgabenlimit in der Anthropic Console.
+- **Modell und Kosten:** Unter «Einstellungen» stehen der geschätzte Verbrauch des laufenden Monats, die Modellwahl (Claude Fable 5.2, Opus 5.5, Sonnet 5.5 oder Haiku 5.5) und ein Monatslimit in US-Dollar. Ist es erreicht, schreibt die App bis zum Monatsende nicht mehr. Modell und Limit lassen sich nur auf dem Rechner selbst ändern (`http://localhost:8091`). Die Kosten sind aus Tokens und Listenpreisen geschätzt, ohne Gebühren für die Websuche. `MAX_PRO_STUNDE` begrenzt zusätzlich die Aufrufe (Vorgabe 60). Setze trotzdem ein Ausgabenlimit in der Anthropic Console.
+
+  <img src="docs/images/kosten.png" alt="Modell und Kosten: Verbrauch im Monat, Modellwahl und Monatslimit" width="560">
 - **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
-- **Zugriff:** Es gibt keine Anmeldung. Wer im selben Netz ist, kann die App benutzen. Nicht ins Internet freigeben.
+- **Zugriff:** Ohne PIN kann jeder im selben Netz die App benutzen. Unter «Einstellungen» lässt sich auf dem Rechner selbst eine PIN aus 4 bis 12 Ziffern setzen. Andere Geräte fragen dann danach, 30 Tage lang einmal pro Browser, und nach fünf falschen Versuchen ist 15 Minuten Pause. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
 - **Speicher:** Profil, Stilvorlage, Einstellungen und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 
 ### Aktualisieren
