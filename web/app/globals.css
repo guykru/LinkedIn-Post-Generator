@@ -130,6 +130,16 @@ select, input[type="text"], input[type="email"], input[type="password"], input[t
 /* ---------- Karten und Ergebnis ---------- */
 .card { padding: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .card ol, .card ul { margin: 0; padding-left: 20px; }
+/* Aufklappbare Abschnitte der Einstellungen: Kopfzeile mit eckigem Knoten als Zeichen */
+details.abschnitt { padding: 0; gap: 0; }
+details.abschnitt > summary { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px; border-radius: 6px; }
+details.abschnitt > summary::-webkit-details-marker { display: none; }
+details.abschnitt > summary::after { content: ""; flex: none; width: 10px; height: 10px; border: 2px solid var(--green); transform: rotate(45deg); transition: background .15s; }
+details.abschnitt[open] > summary::after { background: var(--green); }
+details.abschnitt > summary:hover h2 { color: var(--green); }
+details.abschnitt > summary:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+details.abschnitt > summary .dim { margin-left: auto; }
+details.abschnitt > .inhalt { display: flex; flex-direction: column; gap: 14px; padding: 0 18px 18px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
 .grid > .card > .row, .grid > .card > .btn { margin-top: auto; }
 .result { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(250px, 1fr); gap: 22px; align-items: start; }
