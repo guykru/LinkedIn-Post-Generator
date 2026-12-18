@@ -13,6 +13,13 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Bild zu jedem Post:** quadratisches Bild mit flexunite-Logo, flexunite-Farben und der Kernaussage als Schlagzeile.
 - **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor. Ein Klick ersetzt nur die erste Zeile.
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
+- **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
+- **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
+- **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, wenn doch etwas Vertrauliches im Text bleibt.
+- **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer.
+- **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook.
+- **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort, gibt es die passende Direktnachricht dazu. Die App liest und schreibt nichts auf LinkedIn.
+- **Lernkurve:** Reaktionen und Kommentare zu geposteten Entwürfen eintragen. Neue Posts orientieren sich an den stärksten.
 - **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags, feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
 - **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
 - **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
@@ -32,10 +39,17 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 <img src="docs/images/karussell.png" alt="Karussell mit fünf Folien im flexunite-Look, als PDF" width="560">
 
+![Redaktionskalender mit den nächsten vier Wochen](docs/images/kalender.png)
+
+![Kommentar-Helfer mit drei Antworten und Direktnachricht](docs/images/kommentare.png)
+
 ## Neuigkeiten
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Knopf «In LinkedIn öffnen»: öffnet das Beitragsfenster mit dem Text, dort Bild anhängen und posten oder als Entwurf speichern |
+| 18.12.2026 | Posts, die Anfragen bringen: Ziel «Anfragen gewinnen» mit eigenen Angeboten und Kontaktweg, Standard ist ein Stichwort im Kommentar |
+| 18.12.2026 | Redaktionskalender mit Erinnerungen für Outlook, Kommentar-Helfer, Serien, Posts aus Ticket oder Notiz und Lernkurve aus den eigenen Ergebnissen |
 | 18.12.2026 | Posts klingen natürlicher: Regeln gegen typische KI-Muster und die Prüfung «Klingt das nach KI?» mit Umschreiben auf Knopfdruck |
 | 18.12.2026 | Mehr Einstellungen: Sprache und Anrede, verbotene Wörter und Lieblingsbegriffe, Bildvorlage, Datensicherung. Mit Docker zusätzlich Modellwahl, Monatslimit mit Verbrauchsanzeige und Zugriffsschutz mit PIN |
 | 18.12.2026 | Hook-Check für den ersten Satz, Karussell-PDF aus jedem Post, Einstellungen für Emojis, Hashtags und feste Schlusszeile |

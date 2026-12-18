@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 
 const MODEL = 'claude-fable-5-2';
-const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['profil', 'Firmenprofil']];
+const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['kalender', 'Kalender'], ['kommentare', 'Kommentare'], ['profil', 'Firmenprofil']];
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
 VIEWS.push(['einstellungen', 'Einstellungen']);
@@ -10,7 +10,8 @@ const WUENSCHE = ['Kürzer', 'Lustiger', 'Fachlicher', 'Natürlicher', 'Neu schr
 
 const state = {
   view: 'neu', step: 1,
-  f: { stich: '', ton: 'Fachlich', laenge: 'Mittel', branche: L.BRANCHEN[0] },
+  f: { stich: '', ton: 'Fachlich', laenge: 'Mittel', branche: L.BRANCHEN[0], art: 'Stichworte', notiz: '', serie: '', ziel: L.ZIELE[0], angebot: '' },
+  k: { kommentar: '', postId: '', post: '', ergebnis: null }, ergebnisOffen: null,
   fragen: [], antworten: ['', '', ''],
   result: null, v: 0,
   themen: null, themenStand: '', themenOhneSuche: false, meinung: {},
@@ -155,7 +156,7 @@ async function frischeAuf() {
   try { await ladeVomServer(); store.remote = true; } catch { return; }
   const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
   const feld = document.getElementById('schluessel');
-  if (!busy && !tippt && !(feld && feld.value) && ['entwuerfe', 'profil', 'einstellungen'].includes(state.view)) render();
+  if (!busy && !tippt && !(feld && feld.value) && ['entwuerfe', 'kalender', 'profil', 'einstellungen'].includes(state.view)) render();
 }
 async function initStore() {
   try {
@@ -221,7 +222,7 @@ async function deleteDraft(id) {
 function go(view) {
   state.view = view; err = null; hint = null;
   if (view === 'einstellungen' && SERVER) { ladeVersion(); ladeVerbrauch(); }
-  if (view === 'entwuerfe' || view === 'profil' || view === 'einstellungen') frischeAuf();
+  if (['entwuerfe', 'kalender', 'kommentare', 'profil', 'einstellungen'].includes(view)) frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -236,22 +237,29 @@ function askQuestions() {
 }
 function newId() { return 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 function writePost(thema) {
-  const label = thema ? 'Claude schreibt drei Varianten zum Thema' : 'Claude schreibt drei Varianten';
+  const f = state.f;
+  const notiz = !thema && f.art !== 'Stichworte' ? L.clip(f.notiz) : '';
+  if (!thema && f.art !== 'Stichworte' && !notiz) { err = 'Füg zuerst das Ticket oder die Notiz ein.'; render(); return; }
+  const serie = !thema && L.serienListe(state.e.serien).includes(f.serie) ? { name: f.serie, nr: L.naechsteFolge(state.drafts, f.serie) } : null;
+  const angebote = L.angebotListe(state.e.angebote);
+  const angebot = !thema && f.ziel === 'Anfragen gewinnen' ? (angebote.includes(f.angebot) ? f.angebot : angebote[0] || '') : '';
+  const label = thema ? 'Claude schreibt drei Varianten zum Thema' : notiz ? 'Claude macht aus der Notiz drei Varianten' : 'Claude schreibt drei Varianten';
   run(label, async () => {
     const value = await askJson(L.buildPostPrompt({
-      stichworte: state.f.stich, ton: state.f.ton, laenge: state.f.laenge, branche: state.f.branche,
+      stichworte: f.stich, ton: f.ton, laenge: f.laenge, branche: f.branche,
       profil: state.profil, stil: state.stil,
-      antworten: state.fragen.map((frage, i) => ({ frage, antwort: state.antworten[i] })),
+      antworten: notiz ? [] : state.fragen.map((frage, i) => ({ frage, antwort: state.antworten[i] })),
       thema: thema || null, meinung: thema ? state.meinung[thema.titel] : '', einstellungen: state.e,
+      notiz, serie, beispiele: L.besteBeispiele(state.drafts, 2), ziel: angebot ? f.ziel : '', angebot,
     }));
     const parsed = L.parseVariants(value);
     for (const v of parsed.varianten) v.text = L.abschluss(v.text, state.e);
     state.result = {
       id: newId(), erstellt: new Date().toISOString(),
-      titel: thema ? thema.titel : L.clip(state.f.stich).slice(0, 80), ton: state.f.ton,
+      titel: thema ? thema.titel : (notiz ? parsed.varianten[0].bildzeile : L.clip(f.stich)).slice(0, 80), ton: f.ton,
       varianten: parsed.varianten, pruefen: parsed.pruefen,
       quelle: thema && thema.quelle_url ? { titel: thema.quelle_titel || thema.quelle_url, url: thema.quelle_url } : null,
-      ausThema: !!thema,
+      ausThema: !!thema, ausNotiz: !!notiz, serie, angebot,
     };
     state.v = 0; state.step = 3; state.view = 'neu';
     await saveDraft(state.result);
@@ -426,7 +434,13 @@ function drawLogo(ctx, x, y, size, V, rechts) {
   drawX(ctx, x + w1 + size * 0.03, y - xs * 0.86, xs, V);
   ctx.fillStyle = V.white; ctx.fillText('unite', x + w1 + xs + size * 0.04, y);
 }
-async function drawBild(canvas, zeile) {
+// Serienname und Folge über der Schlagzeile, in jeder Folge an derselben Stelle
+function serienZeile(ctx, V, serie, x, y, size) {
+  ctx.fillStyle = V.green; ctx.fillRect(x, y - size * 0.72, size * 0.72, size * 0.72);
+  ctx.font = '700 ' + size + 'px ' + V.font; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(serie.name + ', Folge ' + serie.nr, x + size * 1.15, y);
+}
+async function drawBild(canvas, zeile, serie) {
   const S = BILD.size, P = BILD.pad; canvas.width = S; canvas.height = S; const V = vorlage();
   try { await Promise.all([document.fonts.load('900 96px "Schibsted Grotesk"'), document.fonts.load('800 56px "Schibsted Grotesk"')]); } catch { /* Ersatzschrift */ }
   const ctx = canvas.getContext('2d');
@@ -441,7 +455,8 @@ async function drawBild(canvas, zeile) {
   }
   const lh = size * 1.12; const blockH = lines.length * lh;
   let y = Math.max(P + (V.unten ? 90 : 170), (S - blockH) / 2 + size * 0.2 - (V.unten ? 40 : 0));
-  ctx.fillStyle = V.white; ctx.textBaseline = 'alphabetic';
+  if (serie) serienZeile(ctx, V, serie, P, y - 34, 34);
+  ctx.fillStyle = V.white; ctx.textBaseline = 'alphabetic'; ctx.font = '900 ' + size + 'px ' + V.font;
   for (const t of lines.slice(0, 7)) { ctx.fillText(t, P, y + size * 0.8); y += lh; }
   // Knotenlinie, das Motiv aus dem Logo: gegenüber vom Logo
   const by = V.unten ? P - 14 : S - P - 14; ctx.fillStyle = V.green; ctx.fillRect(P, by, 28, 28);
@@ -469,6 +484,7 @@ async function drawFolie(canvas, folie, i, n) {
   const hoehe = titel.length * size * 1.1 + (text.length ? 44 + text.length * 62 : 0);
   let y = Math.max(P + 150, erste ? (H - hoehe) / 2 - 20 : P + 210);
   if (!erste) { ctx.fillStyle = V.green; ctx.fillRect(P, y - 56, 28, 28); }
+  else if (state.result && state.result.serie) serienZeile(ctx, V, state.result.serie, P, y - 40, 32);
   ctx.fillStyle = V.white; ctx.font = '900 ' + size + 'px ' + V.font;
   for (const t of titel) { ctx.fillText(t, P, y + size * 0.82); y += size * 1.1; }
   y += 44; ctx.font = '500 44px ' + V.font; ctx.globalAlpha = 0.8;
@@ -512,7 +528,7 @@ async function savePdf() {
 }
 function redrawBild() {
   const c = document.getElementById('bild'); const r = state.result;
-  if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '');
+  if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '', r.serie);
 }
 async function saveBild() {
   const c = document.getElementById('bild'); if (!c) return;
@@ -552,6 +568,26 @@ function steps() {
   return h('ol', { class: 'steps', 'aria-label': 'Schritte' }, ['Stichworte', 'Rückfragen', 'Varianten'].map((l, i) =>
     h('li', { class: (i < state.step ? 'done ' : '') + (i < state.step - 1 ? 'passed' : ''), 'aria-current': i === state.step - 1 ? 'step' : null }, l)));
 }
+const GRUNDLAGEN = ['Stichworte', 'Ticket oder Notiz'];
+function auswahl(id, label, werte, aktuell, pick, leer, namen) {
+  return h('div', { class: 'field', style: 'min-width: 220px; max-width: 420px' }, h('label', { for: id }, label),
+    h('select', { id, onchange: (e) => { pick(e.target.value); render(); } }, werte.map((w) => h('option', { value: w, selected: w === aktuell }, w ? (namen && namen[w]) || w : leer))));
+}
+function kontaktHinweis() {
+  const e = state.e;
+  if (e.kontaktweg === 'Kommentar-Stichwort') return 'Der Post endet mit dem Aufruf, «' + L.kontaktStichwort(e) + '» in die Kommentare zu schreiben. Jeder Kommentar bringt dem Post mehr Reichweite.';
+  if (e.kontaktweg === 'Direktnachricht') return 'Der Post endet mit dem Aufruf, dir eine Direktnachricht zu schreiben.';
+  return e.kontaktAdresse ? 'Der Post endet mit: ' + e.kontaktAdresse : 'In den Einstellungen fehlt noch die Adresse für «' + e.kontaktweg + '». Bis dahin nimmt die App das Kommentar-Stichwort.';
+}
+async function kopiere(text, meldung) {
+  try { await navigator.clipboard.writeText(text); err = null; hint = meldung; } catch { hint = null; err = 'Kopieren ging hier nicht. Markiere den Text und kopiere ihn von Hand.'; }
+  renderStatus();
+}
+// Der Text liegt zusätzlich in der Zwischenablage, falls LinkedIn das Fenster leer öffnet
+function inLinkedin(v) {
+  window.open(L.linkedinUrl(v.text), '_blank', 'noopener');
+  kopiere(v.text, 'LinkedIn ist in einem neuen Tab offen. Ist das Beitragsfenster leer, füg den Text mit Strg+V ein, er liegt in der Zwischenablage.');
+}
 function viewNeu() {
   if (state.step === 3 && state.result) return viewResult();
   if (state.step === 2 && state.fragen.length === 3) {
@@ -564,17 +600,32 @@ function viewNeu() {
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; render(); } }, 'Zurück')));
   }
   state.step = 1;
-  return h('div', { class: 'col' }, steps(),
-    h('div', null, h('h1', null, 'Worüber willst du posten?'), h('p', { class: 'lead' }, 'Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.')),
+  const f = state.f; const notizModus = f.art !== 'Stichworte';
+  const serien = L.serienListe(state.e.serien); const angebote = L.angebotListe(state.e.angebote);
+  return h('div', { class: 'col' }, notizModus ? null : steps(),
+    h('div', null, h('h1', null, 'Worüber willst du posten?'), h('p', { class: 'lead' }, notizModus ? 'Aus einem gelösten Ticket wird eine Geschichte, von der andere etwas haben.' : 'Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.')),
     h('div', { class: 'panel' },
-      area('stich', 'Deine Stichworte', state.f.stich, 3, (v) => { state.f.stich = v; }, 'z. B. Citrix-Migration am Wochenende, Montag lief alles'),
+      chips('Grundlage', GRUNDLAGEN, f.art, (o) => { f.art = o; }),
+      notizModus
+        ? [area('notiz', 'Ticket, Störungsnotiz oder Changelog', f.notiz, 7, (v) => { f.notiz = v; }, 'Einfach einfügen, so wie es im Ticketsystem steht'),
+          h('p', { class: 'dim' }, 'Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, falls doch etwas durchrutscht.')]
+        : area('stich', 'Deine Stichworte', f.stich, 3, (v) => { f.stich = v; }, 'z. B. Citrix-Migration am Wochenende, Montag lief alles'),
       h('div', { class: 'trenner' }),
       tonUndLaenge(),
+      h('div', { class: 'split' },
+        chips('Ziel', L.ZIELE, f.ziel, (o) => { f.ziel = o; }),
+        serien.length ? auswahl('serie', 'Serie', ['', ...serien], f.serie, (v) => { f.serie = v; }, 'Keine Serie') : null),
+      f.ziel === 'Anfragen gewinnen' ? (angebote.length
+        ? [auswahl('angebot', 'Was bietest du an?', angebote, angebote.includes(f.angebot) ? f.angebot : angebote[0], (v) => { f.angebot = v; }),
+          h('p', { class: 'dim' }, kontaktHinweis())]
+        : h('div', { class: 'notice' }, 'Damit ein Post Anfragen bringt, braucht er ein echtes Angebot, zum Beispiel eine Checkliste oder einen Kurz-Check. Die App erfindet keines. ',
+            h('button', { class: 'linkknopf', type: 'button', onclick: () => go('einstellungen') }, 'Angebote in den Einstellungen hinterlegen'))) : null,
       h('div', { class: 'field', style: 'max-width: 320px' }, h('label', { for: 'branche' }, 'Branche'),
         h('select', { id: 'branche' }, L.BRANCHEN.map((b) => h('option', null, b)), ['Handwerk', 'Beratung', 'Industrie'].map((b) => h('option', { disabled: true }, b + ' (kommt später)'))))),
     statusBlock(),
     h('div', { class: 'row' },
-      h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: askQuestions }, 'Weiter zu den Rückfragen'),
+      notizModus ? h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: () => writePost(null) }, 'Drei Varianten schreiben')
+        : h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: askQuestions }, 'Weiter zu den Rückfragen'),
       h('button', { class: 'btn', type: 'button', onclick: () => go('themen') }, 'Keine Idee? Aktuelle Themen ansehen')));
 }
 function viewResult() {
@@ -582,7 +633,8 @@ function viewResult() {
   if (typeof v.bildzeile !== 'string') v.bildzeile = L.bildzeileOderErsterSatz(v);
   const gesperrt = L.findeVerbotene(v.text, state.e.verboten);
   const muster = L.findeKiMuster(v.text);
-  return h('div', { class: 'col' }, r.ausThema ? null : steps(),
+  const vertraulich = r.ausNotiz ? L.findeVertrauliches(v.text) : [];
+  return h('div', { class: 'col' }, r.ausThema || r.ausNotiz ? null : steps(),
     h('div', null, h('h1', null, 'Dein Post in drei Varianten'), h('p', { class: 'lead' }, 'Jede Variante beginnt anders. Der erste Satz entscheidet, ob jemand weiterliest.')),
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Variante' }, r.varianten.map((x, i) =>
       h('button', { class: 'chip', type: 'button', 'aria-pressed': String(i === state.v), disabled: !!busy, onclick: () => { state.v = i; hint = null; render(); } }, x.titel))),
@@ -601,14 +653,20 @@ function viewResult() {
         v.folien ? karussellKarte(r, v) : null),
       h('div', { class: 'tools' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: (e) => copyPost(e.currentTarget) }, 'Text kopieren'),
+        h('button', { class: 'btn outline', type: 'button', disabled: !!busy, onclick: () => inLinkedin(v) }, 'In LinkedIn öffnen'),
+        h('p', { class: 'dim' }, 'Öffnet LinkedIn in einem neuen Tab mit deinem Text im Beitragsfenster. Dort hängst du das Bild an. Willst du noch nicht posten, schliess das Fenster mit dem X und wähl «Als Entwurf speichern». Die App veröffentlicht nichts selbst.'),
         h('div', { class: 'pair' }, WUENSCHE.map((w) => h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: () => refine(w) }, w))),
         h('button', { class: 'btn outline', type: 'button', disabled: !!busy, onclick: hookCheck }, v.hook ? 'Ersten Satz neu prüfen' : 'Ersten Satz prüfen'),
         h('button', { class: 'btn outline', type: 'button', disabled: !!busy, onclick: karussell }, v.folien ? 'Karussell neu erstellen' : 'Karussell-PDF erstellen'),
         statusBlock(),
         h('div', { class: 'card check' }, h('h2', null, 'Bitte vor dem Posten prüfen'),
           r.pruefen.length ? h('ul', null, r.pruefen.map((p) => h('li', null, p))) : h('p', { class: 'small' }, 'Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.'),
+          vertraulich.length ? h('p', { class: 'notice', role: 'alert' }, 'Aus der Notiz ist etwas Vertrauliches im Text geblieben: ' + vertraulich.map((x) => x.grund + ' «' + x.stelle + '»').join(', ') + '. Bitte entfernen, bevor du postest.') : null,
           gesperrt.length ? h('p', { class: 'notice' }, 'Im Text stehen Wörter, die ihr nicht verwenden wollt: ' + gesperrt.join(', ') + '.') : null,
           r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
+        r.angebot ? h('div', { class: 'card' }, h('h2', null, 'Wenn sich jemand meldet'),
+          h('p', { class: 'small' }, 'Dieser Post bietet an: «' + r.angebot + '». ' + (state.e.kontaktweg === 'Kommentar-Stichwort' ? 'Kommt ein Kommentar mit «' + L.kontaktStichwort(state.e) + '», schlägt dir der Kommentar-Helfer die Antwort und die Direktnachricht vor.' : 'Antworte am selben Tag, solange das Interesse frisch ist.')),
+          h('button', { class: 'btn small', type: 'button', onclick: () => { state.k.postId = r.id; state.k.ergebnis = null; go('kommentare'); } }, 'Zum Kommentar-Helfer')) : null,
         h('div', { class: 'card' }, h('h2', null, 'Klingt das nach KI?'),
           muster.length ? [
             h('p', { class: 'small' }, 'An diesen Stellen erkennen Leser oft Maschinentext:'),
@@ -617,7 +675,7 @@ function viewResult() {
           ] : h('p', { class: 'small' }, 'Keine der typischen Muster gefunden: keine Gedankenstriche, Floskeln oder Emoji-Listen.'),
           h('p', { class: 'dim' }, 'Die Prüfung kennt nur bekannte Muster. Am natürlichsten wird der Text mit deiner Stilvorlage im Firmenprofil und eigenen Einzelheiten in den Rückfragen.')),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
-        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
+        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.f.notiz = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
 }
 function hookKarte(v) {
   const k = v.hook;
@@ -661,19 +719,127 @@ function viewThemen() {
       h('button', { class: 'btn outline small', type: 'button', disabled: !!busy, style: 'align-self: flex-start', onclick: () => writePost(t) }, 'Entwurf schreiben'))))
       : (busy ? null : h('p', { class: 'small' }, 'Noch keine Themen geladen. Die Suche startet erst, wenn du auf den Knopf drückst.')));
 }
+// ---------- Entwürfe, Lernkurve, Kalender, Kommentare ----------
+const TAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const datumText = (d) => new Date(d + 'T12:00:00').toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' });
+function oeffne(d) { state.result = d; state.v = (d.ergebnis && d.varianten[d.ergebnis.variante]) ? d.ergebnis.variante : 0; state.step = 3; go('neu'); }
+function saveErgebnis(d) {
+  const zahl = (id) => Math.max(0, Math.round(Number(document.getElementById(id).value)) || 0);
+  d.ergebnis = { variante: Number(document.getElementById('erg-v').value) || 0, reaktionen: zahl('erg-r'), kommentare: zahl('erg-k'), aufrufe: zahl('erg-a') };
+  d.gepostet = true; state.ergebnisOffen = null;
+  hint = 'Ergebnis gespeichert. Neue Posts orientieren sich an den Posts, die am besten gelaufen sind.';
+  saveDraft(d); render();
+}
+function ergebnisForm(d) {
+  const e = d.ergebnis || {};
+  const feld = (id, label, wert) => h('div', { class: 'field' }, h('label', { for: id }, label), h('input', { type: 'number', id, min: '0', value: wert ? String(wert) : '', placeholder: '0' }));
+  return h('div', { class: 'ergebnis' },
+    h('div', { class: 'field' }, h('label', { for: 'erg-v' }, 'Gepostete Variante'),
+      h('select', { id: 'erg-v' }, d.varianten.map((x, i) => h('option', { value: String(i), selected: i === (e.variante || 0) }, x.titel || 'Variante ' + (i + 1))))),
+    h('div', { class: 'drei' }, feld('erg-r', 'Reaktionen', e.reaktionen), feld('erg-k', 'Kommentare', e.kommentare), feld('erg-a', 'Aufrufe', e.aufrufe)),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn primary small', type: 'button', onclick: () => saveErgebnis(d) }, 'Ergebnis speichern'),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { state.ergebnisOffen = null; render(); } }, 'Abbrechen')));
+}
+function lernKarte() {
+  const mit = state.drafts.filter((d) => L.wirkung(d.ergebnis) > 0).sort((a, b) => L.wirkung(b.ergebnis) - L.wirkung(a.ergebnis));
+  if (!mit.length) return h('p', { class: 'dim' }, 'Trag bei geposteten Entwürfen ein, wie sie gelaufen sind. Die App schreibt neue Posts dann eher so wie deine stärksten.');
+  return h('div', { class: 'card lern' }, h('h2', null, 'Die App lernt aus ' + mit.length + (mit.length === 1 ? ' Post' : ' Posts')),
+    h('p', { class: 'small' }, 'Neue Posts orientieren sich in Länge, Aufbau und Einstieg an deinen stärksten. Ein Kommentar zählt dabei dreimal so viel wie eine Reaktion.'),
+    h('ol', null, mit.slice(0, 3).map((d, i) => h('li', { class: i < 2 ? 'vorbild' : null }, h('strong', null, d.titel || 'Ohne Titel'), ' ', h('span', { class: 'dim' }, d.ergebnis.reaktionen + ' Reaktionen, ' + d.ergebnis.kommentare + ' Kommentare' + (i < 2 ? ', dient als Vorbild' : ''))))));
+}
 function viewEntwuerfe() {
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, SERVER ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
+    state.drafts.length ? lernKarte() : null,
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
-      h('div', { class: 'rubrik' }, String(d.erstellt || '').slice(0, 10) + (d.ton ? ', ' + d.ton : '')),
+      h('div', { class: 'rubrik' }, [String(d.erstellt || '').slice(0, 10), d.ton, d.serie ? d.serie.name + ' ' + d.serie.nr : null, d.gepostet ? 'gepostet' : d.geplant ? 'geplant für ' + datumText(d.geplant) : null].filter(Boolean).join(', ')),
       h('h2', null, d.titel || 'Ohne Titel'),
       h('p', { class: 'small' }, String((d.varianten && d.varianten[0] && d.varianten[0].text) || '').slice(0, 140) + ' …'),
-      h('div', { class: 'row' },
-        h('button', { class: 'btn outline small', type: 'button', onclick: () => { state.result = d; state.v = 0; state.step = 3; go('neu'); } }, 'Öffnen'),
+      d.ergebnis && state.ergebnisOffen !== d.id ? h('p', { class: 'small' }, h('strong', null, d.ergebnis.reaktionen + ' Reaktionen, ' + d.ergebnis.kommentare + ' Kommentare'), d.ergebnis.aufrufe ? ', ' + d.ergebnis.aufrufe + ' Aufrufe' : '') : null,
+      state.ergebnisOffen === d.id ? ergebnisForm(d) : h('div', { class: 'row' },
+        h('button', { class: 'btn outline small', type: 'button', onclick: () => oeffne(d) }, 'Öffnen'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => { state.ergebnisOffen = d.id; hint = null; render(); } }, d.ergebnis ? 'Ergebnis ändern' : 'Wie lief er?'),
         h('button', { class: 'btn small', type: 'button', onclick: () => deleteDraft(d.id) }, 'Löschen')))))
       : h('div', { class: 'card' }, h('p', { class: 'small' }, 'Noch keine Entwürfe. Dein erster Post ist drei Minuten entfernt.'),
           h('button', { class: 'btn primary', type: 'button', style: 'align-self: flex-start', onclick: () => go('neu') }, 'Neuen Post beginnen')));
+}
+function plane(d, datum) {
+  if (datum) d.geplant = datum; else delete d.geplant;
+  hint = datum ? '«' + (d.titel || 'Ohne Titel') + '» ist für ' + datumText(datum) + ' eingeplant.' : 'Termin entfernt.';
+  saveDraft(d); render();
+}
+async function saveIcs() {
+  const termine = state.drafts.filter((d) => d.geplant && !d.gepostet).map((d) => ({ id: d.id, datum: d.geplant, titel: d.titel || 'Ohne Titel' }));
+  try {
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!dl) throw new Error('nicht verfügbar');
+    await dl.save({ filename: 'linkedin-posts.ics', data: new Blob([L.baueIcs(termine, new Date().toISOString())], { type: 'text/calendar' }) });
+    err = null; hint = 'Kalenderdatei gespeichert. Öffne sie, dann trägt Outlook die Termine mit Erinnerung um 8 Uhr ein.';
+  } catch { hint = null; err = 'Die Kalenderdatei liess sich hier nicht speichern.'; }
+  renderStatus();
+}
+function viewKalender() {
+  const heute = today(); const wochen = L.kalenderWochen(heute, 4);
+  const offen = state.drafts.filter((d) => !d.gepostet);
+  const geplant = offen.filter((d) => d.geplant).sort((a, b) => a.geplant.localeCompare(b.geplant));
+  const ohne = offen.filter((d) => !d.geplant).slice(0, 12);
+  const belegt = geplant.map((d) => d.geplant);
+  const frei = L.naechsteTermine(heute, belegt, 1)[0];
+  const faellig = geplant.filter((d) => d.geplant <= heute);
+  return h('div', { class: 'col breit' },
+    h('div', null, h('h1', null, 'Redaktionskalender'), h('p', { class: 'lead' }, 'Verteil deine Entwürfe auf die Wochen. Dienstag bis Donnerstag am Morgen lesen auf LinkedIn die meisten mit. Posten musst du selbst, die App erinnert dich.')),
+    faellig.length ? h('div', { class: 'ok' }, 'Heute dran: ', faellig.map((d, i) => [i ? ', ' : '', h('button', { class: 'linkknopf', type: 'button', onclick: () => oeffne(d) }, d.titel || 'Ohne Titel')])) : null,
+    statusBlock(),
+    h('div', { class: 'kalender', role: 'table', 'aria-label': 'Die nächsten vier Wochen' },
+      h('div', { class: 'woche kopf', role: 'row' }, TAGE.map((t, i) => h('div', { role: 'columnheader', class: i >= 1 && i <= 3 ? 'gut' : null }, t))),
+      wochen.map((w) => h('div', { class: 'woche', role: 'row' }, w.map((tag) => h('div', { role: 'cell', class: 'tag' + (L.istGuterTag(tag) ? ' gut' : '') + (tag === heute ? ' heute' : '') + (tag < heute ? ' vorbei' : '') },
+        h('span', { class: 'nr' }, String(Number(tag.slice(8))) + (tag.slice(8) === '01' || tag === wochen[0][0] ? '. ' + new Date(tag + 'T12:00:00').toLocaleDateString('de-CH', { month: 'short' }) : '')),
+        geplant.filter((d) => d.geplant === tag).map((d) => h('button', { class: 'eintrag', type: 'button', title: d.titel || '', onclick: () => oeffne(d) }, h('span', null, d.titel || 'Ohne Titel')))))))),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', disabled: !geplant.length, onclick: saveIcs }, 'Erinnerungen für Outlook herunterladen'),
+      h('span', { class: 'dim' }, geplant.length ? geplant.length + ' geplant' : 'Noch nichts geplant')),
+    geplant.length ? h('div', { class: 'card' }, h('h2', null, 'Geplant'),
+      h('ul', { class: 'plan' }, geplant.map((d) => h('li', null,
+        h('span', { class: 'wann' }, datumText(d.geplant)), h('button', { class: 'linkknopf titel', type: 'button', onclick: () => oeffne(d) }, d.titel || 'Ohne Titel'),
+        h('span', { class: 'row' },
+          h('button', { class: 'btn small', type: 'button', onclick: () => { d.gepostet = true; hint = 'Als gepostet markiert. Trag später unter «Meine Entwürfe» ein, wie er lief.'; saveDraft(d); render(); } }, 'Ist gepostet'),
+          h('button', { class: 'btn small', type: 'button', onclick: () => plane(d, null) }, 'Termin entfernen')))))) : null,
+    h('div', { class: 'card' }, h('h2', null, 'Ohne Termin'),
+      ohne.length ? h('ul', { class: 'plan' }, ohne.map((d) => h('li', null,
+        h('button', { class: 'linkknopf titel', type: 'button', onclick: () => oeffne(d) }, d.titel || 'Ohne Titel'),
+        h('span', { class: 'row' },
+          h('button', { class: 'btn outline small', type: 'button', onclick: () => plane(d, L.naechsteTermine(heute, state.drafts.filter((x) => x.geplant && !x.gepostet).map((x) => x.geplant), 1)[0]) }, 'Auf ' + datumText(frei)),
+          h('input', { type: 'date', 'aria-label': 'Anderer Tag für ' + (d.titel || 'Ohne Titel'), min: heute, onchange: (e) => { if (e.target.value) plane(d, e.target.value); } })))))
+        : h('p', { class: 'small' }, state.drafts.length ? 'Alle Entwürfe sind eingeplant oder gepostet.' : 'Noch keine Entwürfe. Schreib zuerst einen Post, dann lässt er sich hier einplanen.')));
+}
+function findeAntworten() {
+  const k = state.k;
+  if (!L.clip(k.kommentar)) { err = 'Füg zuerst den Kommentar ein.'; render(); return; }
+  const d = state.drafts.find((x) => x.id === k.postId);
+  const post = d ? (d.varianten[(d.ergebnis && d.ergebnis.variante) || 0] || d.varianten[0]).text : k.post;
+  run('Claude überlegt sich drei Antworten', async () => {
+    k.ergebnis = L.parseReplies(await askJson(L.buildReplyPrompt({ kommentar: k.kommentar, post, profil: state.profil, einstellungen: state.e }), { modelTier: 'default' }));
+  });
+}
+function viewKommentare() {
+  const k = state.k; const r = k.ergebnis;
+  return h('div', { class: 'col' },
+    h('div', null, h('h1', null, 'Kommentar-Helfer'), h('p', { class: 'lead' }, 'Kopier einen Kommentar unter deinem Post hier hinein. Du bekommst drei Antworten zur Auswahl. Die App liest und schreibt nichts auf LinkedIn.')),
+    h('div', { class: 'panel' },
+      area('k-kommentar', 'Der Kommentar', k.kommentar, 3, (v) => { k.kommentar = v; }, 'z. B. Spannend! Wie habt ihr den Rückweg getestet?'),
+      auswahl('k-post', 'Zu welchem Post?', ['', ...state.drafts.slice(0, 30).map((d) => d.id)], k.postId, (v) => { k.postId = v; }, 'Anderer Post, Text unten einfügen', Object.fromEntries(state.drafts.map((d) => [d.id, (d.titel || 'Ohne Titel').slice(0, 70)]))),
+      k.postId ? null : area('k-post-text', 'Text deines Posts (freiwillig, macht die Antworten treffender)', k.post, 3, (v) => { k.post = v; })),
+    statusBlock(),
+    h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: findeAntworten }, r ? 'Neue Antworten vorschlagen' : 'Antworten vorschlagen')),
+    r ? h('div', { class: 'grid' }, r.antworten.map((a) => h('div', { class: 'card' },
+      h('div', { class: 'rubrik' }, a.art), h('p', { class: 'post' }, a.text),
+      h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: () => kopiere(a.text, 'Antwort kopiert. Füg sie in LinkedIn unter dem Kommentar ein.') }, 'Kopieren')))) : null,
+    r && r.nachricht ? h('div', { class: 'card hook' }, h('h2', null, 'Direktnachricht dazu'),
+      h('p', { class: 'small' }, 'Der Kommentar enthält euer Stichwort. Schick der Person danach diese Nachricht und häng das Angebot an.'),
+      h('p', { class: 'post' }, r.nachricht),
+      h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: () => kopiere(r.nachricht, 'Nachricht kopiert.') }, 'Kopieren')) : null);
 }
 function viewProfil() {
   return h('div', { class: 'col' },
@@ -715,6 +881,24 @@ function schreibvorgaben() {
     e.sprache === 'Beides' ? h('p', { class: 'dim' }, 'Jeder Post enthält zuerst den deutschen, dann den englischen Text. Er wird dadurch doppelt so lang.') : null,
     zeile('e-verboten', 'Verbotene Wörter', 'verboten', 'z. B. Synergie, Gamechanger, disruptiv', 'Mit Komma trennen. Steht eines trotzdem im Text, warnt die App beim Ergebnis.', '400'),
     zeile('e-lieblinge', 'Lieblingsbegriffe', 'lieblinge', 'z. B. Betriebssicherheit, digitaler Arbeitsplatz', 'Begriffe, die eure Firma gern verwendet. Claude nutzt sie, wo sie passen.', '400'));
+}
+function bereich(id, label, feld, rows, placeholder, hilfe, max) {
+  return h('div', { class: 'field' }, h('label', { for: id }, label),
+    h('textarea', { id, rows: String(rows), value: state.e[feld], maxlength: max, placeholder, oninput: (e) => setze(feld, e.target.value) }),
+    hilfe ? h('p', { class: 'dim' }, hilfe) : null);
+}
+function serienUndAnfragen() {
+  const e = state.e;
+  return h('div', { class: 'panel' },
+    h('div', null, h('h2', null, 'Serien'), h('p', { class: 'small' }, 'Wiederkehrende Formate. Jede Folge bekommt denselben Aufbau und dieselbe Zeile auf dem Bild, die App zählt mit.')),
+    bereich('e-serien', 'Deine Serien, eine pro Zeile', 'serien', 3, 'Tech-Tipp der Woche\nAus dem Maschinenraum', null, '600'),
+    h('div', { class: 'trenner' }),
+    h('div', null, h('h2', null, 'Anfragen gewinnen'), h('p', { class: 'small' }, 'Für Posts mit dem Ziel «Anfragen gewinnen». Die App verwendet nur, was hier steht, und erfindet nichts dazu.')),
+    bereich('e-angebote', 'Eure Angebote, eines pro Zeile', 'angebote', 3, 'Checkliste für die Citrix-Migration\n20 Minuten Kurz-Check eurer Umgebung, kostenlos', 'Klein und greifbar wirkt am besten: etwas, das man in einer Nachricht schicken oder in 20 Minuten erledigen kann.', '800'),
+    chips('So melden sich Interessierte', L.KONTAKTWEGE, e.kontaktweg, (o) => setze('kontaktweg', o)),
+    e.kontaktweg === 'Kommentar-Stichwort' ? zeile('e-stichwort', 'Stichwort für die Kommentare', 'kontaktStichwort', 'INFO', 'Ein kurzes Wort. Wer es unter den Post schreibt, bekommt das Angebot per Nachricht. Der Kommentar-Helfer erkennt es und schreibt dir die Nachricht vor.', '20') : null,
+    e.kontaktweg === 'Buchungslink' ? zeile('e-adresse', 'Link zur Terminbuchung', 'kontaktAdresse', 'https://…', 'Zum Beispiel eine Seite von Microsoft Bookings. LinkedIn zeigt Posts mit Link oft weniger Leuten, das Kommentar-Stichwort bringt meist mehr.') : null,
+    e.kontaktweg === 'E-Mail' ? zeile('e-adresse', 'E-Mail-Adresse', 'kontaktAdresse', 'kontakt@…') : null);
 }
 function bildvorlage() {
   const e = state.e; const v = L.VORGABE_EINSTELLUNGEN;
@@ -852,6 +1036,7 @@ function viewEinstellungen() {
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Einstellungen'), h('p', { class: 'lead' }, SERVER ? 'Wie die App schreibt, gilt für alle Geräte, die sie öffnen.' : 'Wie die App schreibt. Die Einstellungen bleiben in diesem Browser.')),
     schreibvorgaben(),
+    serienUndAnfragen(),
     bildvorlage(),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern')),
@@ -879,7 +1064,7 @@ function viewEinstellungen() {
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
   $storage.textContent = SERVER && store.remote ? 'Profil und Entwürfe liegen auf dem Server, auf allen Geräten gleich.' : store.remote ? 'Profil und Entwürfe werden in Claude gespeichert.' : 'Profil und Entwürfe werden in diesem Browser gespeichert.';
-  const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
+  const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
   redrawBild(); redrawFolien(); zeichneMuster();
 }
@@ -891,7 +1076,7 @@ function start(saved) {
     for (const k of ['view', 'step', 'f', 'fragen', 'antworten', 'result', 'v', 'meinung']) if (saved[k] !== undefined) state[k] = saved[k];
     if (saved.profil) { state.profil = saved.profil; dirty.profil = true; }
     if (typeof saved.stil === 'string') { state.stil = saved.stil; dirty.stil = true; }
-    if (saved.f) state.fGeaendert = true;
+    if (saved.f) { state.fGeaendert = true; state.f = Object.assign({ art: 'Stichworte', notiz: '', serie: '', ziel: L.ZIELE[0], angebot: '' }, saved.f); }
   }
   wendeVorgabenAn();
   const fromHash = location.hash.slice(1);
