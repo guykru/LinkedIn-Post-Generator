@@ -48,7 +48,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
 | 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git | gebaut und getestet, liegt in `web/`, Hosting steht noch aus |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`), Test im Mandanten läuft |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`), im Mandanten bereitgestellt, zuerst nur für Guy |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |

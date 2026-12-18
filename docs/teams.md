@@ -26,8 +26,8 @@ Mit einem Konto, das SharePoint und Teams verwalten darf:
 
 1. **SharePoint Admin Center → Mehr Features → Apps → Öffnen → Hochladen:** das `.sppkg` wählen. Im Dialog **nicht** für alle Websites aktivieren, nur bereitstellen.
 2. **SharePoint Admin Center → Erweitert → API-Zugriff:** die Anfrage «Microsoft Graph, Files.ReadWrite.AppFolder» genehmigen.
-3. Im App-Katalog die App markieren und **«Mit Teams synchronisieren»** bzw. «Zu Teams hinzufügen» wählen.
-4. **[Teams Admin Center](https://admin.teams.microsoft.com) → Teams-Apps → Apps verwalten:** die App suchen und nur für die gewünschte Person verfügbar machen.
+3. **Teams-Paket bauen:** Die automatische Übergabe an Teams («Mit Teams synchronisieren») scheitert, weil SharePoint Platzhalter wie `*.sharepoint.com` ins Teams-Manifest schreibt, die Teams ablehnt. Deshalb `spfx/teams-paket/manifest.json` nehmen, `{{SHAREPOINT}}` durch die eigene Adresse ersetzen (z. B. `firma.sharepoint.com`) und zusammen mit `color.png` und `outline.png` (aus `spfx/teams/`, umbenannt) als ZIP packen. Die `version` im Manifest bei jedem Update erhöhen.
+4. **[Teams Admin Center](https://admin.teams.microsoft.com) → Teams-Apps → Apps verwalten → Hochladen:** das ZIP wählen. Danach in der App unter **Benutzer und Gruppen → Verfügbarkeit → Zugriff verwalten** «Verfügbar für» und «Installieren für» auf die gewünschte Person setzen.
 5. **Teams-Apps → Einrichtungsrichtlinien → Hinzufügen:** eine neue Richtlinie, zum Beispiel «LinkedIn Post nur Guy». Unter **Angeheftete Apps** dieselben Apps wie in der globalen Richtlinie aufnehmen und den LinkedIn Post Generator an die gewünschte Stelle schieben, etwa als 8. direkt nach «Meet». Speichern und unter **Benutzer verwalten** nur dieser Person zuweisen.
 
 Teams übernimmt die Richtlinie nach einigen Stunden, spätestens nach 24 Stunden. Abmelden und neu anmelden kann es beschleunigen.
@@ -47,4 +47,4 @@ Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespe
 ## Geprüft
 
 - 18.12.2026, Mandant flexunite: SharePoint Online erzwingt nur `script-src`, nicht `connect-src`. Der direkte Aufruf an `api.anthropic.com` mit dem Kopf `anthropic-dangerous-direct-browser-access` geht durch (CORS erlaubt), Google Fonts laden. Die Berechtigung `Files.ReadWrite.AppFolder` ist genehmigt.
-- Hochladen über «Mit Teams synchronisieren» per Schnittstelle meldete einen Fehler 400. Der Weg über die Schaltfläche im App-Katalog oder das Hochladen des Teams-Pakets im Teams Admin Center bleibt zu prüfen.
+- «Mit Teams synchronisieren» meldet Fehler 400, das Teams Admin Center nennt den Grund: Platzhalter in `validDomains` sind verboten. Mit festen Adressen (siehe Schritt 3) klappt das Hochladen.

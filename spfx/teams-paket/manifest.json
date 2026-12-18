@@ -1,0 +1,46 @@
+{
+  "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.25",
+  "id": "3296bcf9-4683-406f-96c9-c7d9e82918c0",
+  "version": "1.1.1",
+  "developer": {
+    "name": "flexunite",
+    "websiteUrl": "https://github.com/guykru/linkedin-post-generator",
+    "privacyUrl": "https://github.com/guykru/linkedin-post-generator/blob/main/docs/teams.md",
+    "termsOfUseUrl": "https://github.com/guykru/linkedin-post-generator/blob/main/docs/teams.md"
+  },
+  "name": {
+    "short": "LinkedIn Post Generator",
+    "full": "LinkedIn Post Generator"
+  },
+  "description": {
+    "short": "LinkedIn-Posts für Techniker im flexunite-Look",
+    "full": "Aus Stichworten oder aktuellen Themen entstehen drei Varianten für einen LinkedIn-Post. Jede Person nutzt ihren eigenen Anthropic-Schlüssel, Daten liegen in ihrem OneDrive."
+  },
+  "icons": {
+    "outline": "outline.png",
+    "color": "color.png"
+  },
+  "accentColor": "#0A0D0A",
+  "staticTabs": [
+    {
+      "entityId": "3296bcf9-4683-406f-96c9-c7d9e82918c0",
+      "name": "LinkedIn Post Generator",
+      "contentUrl": "https://{{SHAREPOINT}}/_layouts/15/TeamsLogon.aspx?SPFX=true&dest=/_layouts/15/teamshostedapp.aspx%3Fteams%26personal%26componentId=3296bcf9-4683-406f-96c9-c7d9e82918c0%26forceLocale={locale}",
+      "websiteUrl": "https://{{SHAREPOINT}}",
+      "scopes": [
+        "personal"
+      ]
+    }
+  ],
+  "validDomains": [
+    "{{SHAREPOINT}}",
+    "login.microsoftonline.com",
+    "spoprod-a.akamaihd.net",
+    "resourceseng.blob.core.windows.net"
+  ],
+  "webApplicationInfo": {
+    "resource": "https://{{SHAREPOINT}}",
+    "id": "00000003-0000-0ff1-ce00-000000000000"
+  }
+}
