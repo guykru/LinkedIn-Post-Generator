@@ -24,7 +24,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
-| 18.12.2026 | Läuft mit Docker auf dem eigenen Rechner, im ganzen Netz erreichbar, mit Aktualisierung über Git |
+| 18.12.2026 | Läuft mit Docker auf dem eigenen Rechner, im ganzen Netz erreichbar, und aktualisiert sich selbst über Git |
 | 18.12.2026 | Eigenes App-Logo: das flexunite-X in einer Sprechblase |
 | 18.12.2026 | Bild zu jedem Post mit Logo und Farben von flexunite, mit Download |
 | 18.12.2026 | Schweizer Rechtschreibung: Oberfläche und Posts ohne ß |
@@ -61,6 +61,8 @@ Auf Windows holt ein Befehl den neuesten Stand von `main` und baut die App nur n
 ```powershell
 powershell -ExecutionPolicy Bypass -File aktualisieren.ps1
 ```
+
+Mit `automatik-einrichten.ps1` (gleicher Aufruf) richtet Windows eine Aufgabe ein, die das alle 15 Minuten von selbst erledigt. Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 
 ## Prototyp
 
