@@ -123,3 +123,9 @@ test('wrapText bricht nach Breite um', () => {
   assert.deepEqual(L.wrapText('   ', 5, m), []);
   assert.deepEqual(L.wrapText(null, 5, m), []);
 });
+
+test('Gründlichkeit: Standard ist Hoch, Unbekanntes fällt darauf zurück', () => {
+  assert.deepEqual(L.GRUENDLICHKEIT, ['Hoch', 'Mittel', 'Niedrig']);
+  assert.deepEqual(L.GRUENDLICHKEIT.map(L.modelTierFuer), ['complex', 'default', 'quick']);
+  for (const x of [undefined, null, '', 'hoch', 'constructor', 5]) assert.equal(L.modelTierFuer(x), 'complex', String(x));
+});

@@ -4,6 +4,9 @@ export const MAX_INPUT = 4000;
 export const TOENE = ['Fachlich', 'Lustig', 'Persönlich', 'Provokant'];
 export const LAENGEN = ['Kurz', 'Mittel', 'Lang'];
 export const BRANCHEN = ['IT und Infrastruktur'];
+// Wie lange Claude vor dem Schreiben nachdenkt. Die erste Stufe ist der Standard.
+export const GRUENDLICHKEIT = ['Hoch', 'Mittel', 'Niedrig'];
+export const modelTierFuer = (g) => ['complex', 'default', 'quick'][Math.max(0, GRUENDLICHKEIT.indexOf(g))];
 
 const LAENGE_TEXT = {
   Kurz: 'Kurz: 400 bis 600 Zeichen.',

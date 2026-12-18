@@ -17,6 +17,7 @@ const state = {
   profil: { was: '', wen: '', tabu: '' }, stil: '',
   drafts: [],
   schluessel: null,
+  gruendlichkeit: L.GRUENDLICHKEIT[0],
   version: null,
 };
 let busy = null;      // Text der laufenden Arbeit oder null
@@ -71,7 +72,7 @@ async function needSample() {
 }
 async function askJson(prompt, extra) {
   const s = await needSample();
-  const res = await s(prompt, Object.assign({ model: MODEL, modelTier: 'complex', cache: false }, extra || {}));
+  const res = await s(prompt, Object.assign({ model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false }, extra || {}));
   return L.ohneEszett(L.extractJson(res.text));
 }
 async function run(label, fn) {
@@ -105,7 +106,8 @@ async function ladeVomServer() {
   }
   // Auch ohne alte Entwürfe festhalten, dass die Übernahme erledigt ist. Sonst käme später Gelöschtes zurück.
   local.set('offen', []);
-  const [p, e, d] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get()]);
+  const [p, e, d, k] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('einstellungen/ki').get()]);
+  if (k.exists) state.gruendlichkeit = k.data().gruendlichkeit;
   const uebernommen = local.get('profilUebernommen', false);
   // Einmalig: Felder, die auf dem Server noch leer sind, aus diesem Browser ergänzen
   const alt = uebernommen ? {} : Object.assign({ stil: local.get('stil', '') }, local.get('profil', {}));
@@ -126,7 +128,8 @@ async function frischeAuf() {
   if (!SERVER || !store.db || busy) return;
   try { await ladeVomServer(); store.remote = true; } catch { return; }
   const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-  if (!busy && !tippt && (state.view === 'entwuerfe' || state.view === 'profil')) render();
+  const feld = document.getElementById('schluessel');
+  if (!busy && !tippt && !(feld && feld.value) && ['entwuerfe', 'profil', 'einstellungen'].includes(state.view)) render();
 }
 async function initStore() {
   try {
@@ -192,7 +195,7 @@ async function deleteDraft(id) {
 function go(view) {
   state.view = view; err = null; hint = null;
   if (view === 'einstellungen') ladeVersion();
-  if (view === 'entwuerfe' || view === 'profil') frischeAuf();
+  if (view === 'entwuerfe' || view === 'profil' || view === 'einstellungen') frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -233,7 +236,7 @@ function refine(wunsch) {
     const s = await needSample();
     const target = document.getElementById('post');
     const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil }),
-      { model: MODEL, modelTier: 'complex', cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
+      { model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
     const text = L.ohneEszett(String(res.text || '')).trim();
     if (!text) throw new Error('Claude hat keinen Text geliefert. Versuche es noch einmal.');
     r.varianten[state.v].text = text;
@@ -324,6 +327,14 @@ function saveSchluessel() {
   run('Der Schlüssel wird geprüft', async () => {
     state.schluessel = await SERVER.speichern(wert);
     hint = 'Schlüssel geprüft und gespeichert. Du kannst jetzt Posts schreiben.';
+  });
+}
+function saveGruendlichkeit(wert) {
+  run('Die Gründlichkeit wird gespeichert', async () => {
+    if (!store.db) throw new Error('Der Server ist nicht erreichbar. Lade die Seite neu und versuche es noch einmal.');
+    await store.db.doc('einstellungen/ki').set({ gruendlichkeit: wert });
+    state.gruendlichkeit = wert;
+    hint = 'Gespeichert. Claude schreibt ab jetzt mit Gründlichkeit «' + wert + '».';
   });
 }
 function deleteSchluessel() {
@@ -529,6 +540,11 @@ function viewEinstellungen() {
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
       ] : h('p', { class: 'notice' }, 'Ändern geht nur direkt auf dem Rechner, auf dem die App läuft. Öffne dort http://localhost:8091/#einstellungen im Browser. So kann niemand sonst im Netz den Schlüssel austauschen oder mitlesen.')) : null,
+    h('div', { class: 'card' }, h('h2', null, 'Gründlichkeit'),
+      h('p', { class: 'small' }, 'Wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet. Mehr Gründlichkeit kostet mehr.'),
+      h('div', { class: 'chips', role: 'group', 'aria-label': 'Gründlichkeit' }, L.GRUENDLICHKEIT.map((g) =>
+        h('button', { class: 'chip', type: 'button', disabled: !!busy, 'aria-pressed': String(g === state.gruendlichkeit), onclick: () => saveGruendlichkeit(g) }, g + (g === L.GRUENDLICHKEIT[0] ? ' (Standard)' : '')))),
+      h('p', { class: 'dim' }, 'Gilt für alle Geräte. Rückfragen und Themensuche sind davon nicht betroffen.')),
     versionBlock(),
     statusBlock());
 }
