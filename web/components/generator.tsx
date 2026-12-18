@@ -2,18 +2,18 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, type Laenge, type Ton, type Variante } from '@/lib/post-logic';
+import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, type Einstellungen, type Laenge, type Ton, type Variante } from '@/lib/post-logic';
 import { ruf, type ApiFehler } from '@/lib/api';
 import { Chips, Schritte } from './auswahl';
 import { Status } from './status';
 import { Ergebnis, type EntwurfAnsicht } from './ergebnis';
 
-export function Generator() {
+export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
   const router = useRouter();
   const [schritt, setSchritt] = useState<1 | 2 | 3>(1);
   const [stichworte, setStichworte] = useState('');
-  const [ton, setTon] = useState<Ton>('Fachlich');
-  const [laenge, setLaenge] = useState<Laenge>('Mittel');
+  const [ton, setTon] = useState<Ton>(vorgaben.ton);
+  const [laenge, setLaenge] = useState<Laenge>(vorgaben.laenge);
   const [branche, setBranche] = useState(BRANCHEN[0]);
   const [fragen, setFragen] = useState<string[]>([]);
   const [antworten, setAntworten] = useState<string[]>(['', '', '']);
@@ -45,7 +45,7 @@ export function Generator() {
     setEntwurf(null); setStichworte(''); setFragen([]); setSchritt(1); setFehler(null);
   }
 
-  if (schritt === 3 && entwurf) return <Ergebnis entwurf={entwurf} kopf={<Schritte schritt={3} />} neuBeginnen={neu} />;
+  if (schritt === 3 && entwurf) return <Ergebnis entwurf={entwurf} kopf={<Schritte schritt={3} />} neuBeginnen={neu} vorgaben={vorgaben} />;
 
   if (schritt === 2 && fragen.length === 3) {
     return (

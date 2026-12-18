@@ -1,17 +1,17 @@
 'use client';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { BRANCHEN, LAENGEN, TOENE, safeUrl, type Laenge, type Thema, type Ton, type Variante } from '@/lib/post-logic';
+import { BRANCHEN, LAENGEN, TOENE, safeUrl, type Einstellungen, type Laenge, type Thema, type Ton, type Variante } from '@/lib/post-logic';
 import { ruf, type ApiFehler } from '@/lib/api';
 import { Chips } from './auswahl';
 import { Status } from './status';
 import { Ergebnis, type EntwurfAnsicht } from './ergebnis';
 
-export function Themen() {
+export function Themen({ vorgaben }: { vorgaben: Einstellungen }) {
   const router = useRouter();
   const branche = BRANCHEN[0];
-  const [ton, setTon] = useState<Ton>('Fachlich');
-  const [laenge, setLaenge] = useState<Laenge>('Mittel');
+  const [ton, setTon] = useState<Ton>(vorgaben.ton);
+  const [laenge, setLaenge] = useState<Laenge>(vorgaben.laenge);
   const [liste, setListe] = useState<Thema[]>([]);
   const [stand, setStand] = useState('');
   const [ohneSuche, setOhneSuche] = useState(false);
@@ -37,7 +37,7 @@ export function Themen() {
     router.refresh();
   }
 
-  if (entwurf) return <Ergebnis entwurf={entwurf} />;
+  if (entwurf) return <Ergebnis entwurf={entwurf} vorgaben={vorgaben} />;
 
   return (
     <div className="col">

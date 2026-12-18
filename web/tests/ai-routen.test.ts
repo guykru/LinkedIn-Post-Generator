@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import * as ablauf from '@/lib/ai/ablauf';
 import type { Daten, Ki, Umfeld, GespeicherterEntwurf } from '@/lib/ai/typen';
+import { normEinstellungen } from '@/lib/post-logic';
 
 const SECRET = randomBytes(32).toString('base64');
 const SCHLUESSEL = 'sk-ant-api03-streng-geheim-wxyz';
@@ -30,6 +31,7 @@ let zustand: {
   kiAntwort: string | Error;
   gespeicherterSchluessel: { chiffre: string; endung: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
+  einstellungen: Record<string, unknown>;
 };
 
 function umfeld(): Umfeld {
@@ -37,7 +39,7 @@ function umfeld(): Umfeld {
     user: async () => zustand.user,
     mitgliedschaft: async () => (zustand.user && zustand.rolle ? { firmaId: 'firma-1', rolle: zustand.rolle } : null),
     chiffre: async () => zustand.chiffre,
-    profil: async () => ({ profil: { was: 'IT-Dienstleister', wen: 'KMU', tabu: '' }, stil: 'kurz und trocken' }),
+    profil: async () => ({ profil: { was: 'IT-Dienstleister', wen: 'KMU', tabu: '' }, stil: 'kurz und trocken', einstellungen: normEinstellungen(zustand.einstellungen) }),
     buchen: async () => {
       if (zustand.posts >= zustand.limit) return { erlaubt: false, posts: zustand.posts, limit: zustand.limit, buchung: null };
       zustand.posts += 1;
@@ -95,7 +97,7 @@ const eingabe = { stichworte: 'Backup-Test beim Kunden', ton: 'Fachlich', laenge
 beforeEach(() => {
   zustand = {
     user: { id: 'u1', email: 'a@a.example' }, rolle: 'mitglied', chiffre: verschluesseln(SCHLUESSEL, SECRET, 'firma-1'),
-    posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(),
+    posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
   };
 });
 
@@ -319,4 +321,24 @@ test('Schlüssel entfernen und Limit setzen: nur Verwalter, Limit nur ganze Zahl
   for (const n of [0, 1001, 2.5, '5', null]) expect((await ablauf.limitSetzen(umfeld(), { limitProPerson: n })).status).toBe(400);
   expect((await ablauf.limitSetzen(umfeld(), { limitProPerson: 12 })).status).toBe(200);
   expect(zustand.limit).toBe(12);
+});
+
+test('post: Vorgaben der Firma stehen im Auftrag, Schlusszeile und feste Hashtags hängen an jeder Variante', async () => {
+  zustand.einstellungen = { signatur: 'Mehr auf flexunite.ch', hashtagsFest: '#flexunite', verboten: 'Synergie', sprache: 'Englisch' };
+  const r = await ablauf.post(umfeld(), eingabe);
+  expect(r.status).toBe(200);
+  const prompt = zustand.kiAufrufe[0].prompt;
+  for (const s of ['Synergie', 'Mehr auf flexunite.ch', 'Englisch', 'wie ein Mensch']) expect(prompt).toContain(s);
+  for (const v of zustand.entwuerfe[0].varianten) {
+    expect(v.text).toContain('Mehr auf flexunite.ch');
+    expect(v.text).toContain('#flexunite');
+  }
+});
+
+test('ueberarbeiten: verbotene Wörter der Firma stehen im Auftrag', async () => {
+  zustand.einstellungen = { verboten: 'Zauberwortxy' };
+  await ablauf.post(umfeld(), eingabe);
+  const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'Kürzer' });
+  expect(r.status).toBe(200);
+  expect(zustand.kiAufrufe.at(-1)!.prompt).toContain('Zauberwortxy');
 });

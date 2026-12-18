@@ -148,3 +148,42 @@ test('Themen der Woche: Liste laden und Entwurf zum Thema schreiben', async ({ p
   await page.getByRole('button', { name: 'Entwurf schreiben' }).click();
   await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
 });
+
+test('Schreibvorgaben: Verwalter speichert Schlusszeile und Hashtags, der nächste Post endet damit, In LinkedIn öffnen', async ({ page, context, request }) => {
+  await zustand(request, mitSchluessel());
+  await anmelden(context);
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.addInitScript(() => { (window as unknown as { __offen: string[] }).__offen = []; window.open = (u?: string | URL) => { (window as unknown as { __offen: string[] }).__offen.push(String(u)); return null; }; });
+  await page.goto('/einstellungen');
+  await page.getByLabel('Feste Schlusszeile').fill('Mehr auf flexunite.ch');
+  await page.getByLabel('Feste Hashtags der Firma').fill('#flexunite');
+  await page.getByRole('button', { name: 'Kurz', exact: true }).click();
+  await page.getByRole('button', { name: 'Einstellungen speichern' }).click();
+  await expect(page.getByText('Gespeichert. Die Vorgaben gelten')).toBeVisible();
+  const stand = await (await request.get(`${FAKE}/__zustand`)).json();
+  expect(stand.einstellungen).toMatchObject({ signatur: 'Mehr auf flexunite.ch', hashtagsFest: '#flexunite', laenge: 'Kurz' });
+
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Kurz', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByLabel('Deine Stichworte').fill('Citrix-Migration am Wochenende');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.locator('#post')).toContainText('Mehr auf flexunite.ch');
+  await expect(page.locator('#post')).toContainText('#flexunite');
+  await expect(page.getByRole('heading', { name: 'Klingt das nach KI?' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'In LinkedIn öffnen' }).click();
+  await expect(page.getByText('LinkedIn ist in einem neuen Tab offen')).toBeVisible();
+  const offen = await page.evaluate(() => (window as unknown as { __offen: string[] }).__offen);
+  expect(offen[0]).toMatch(/^https:\/\/www\.linkedin\.com\/feed\/\?shareActive=true&text=/);
+  expect(decodeURIComponent(offen[0])).toContain('Mehr auf flexunite.ch');
+});
+
+test('Schreibvorgaben: Mitglied sieht sie, kann sie aber nicht ändern', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), rolle: 'mitglied', einstellungen: { signatur: 'Gruss vom Team' } });
+  await anmelden(context);
+  await page.goto('/einstellungen');
+  await expect(page.getByLabel('Feste Schlusszeile')).toHaveValue('Gruss vom Team');
+  await expect(page.getByLabel('Feste Schlusszeile')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Einstellungen speichern' })).toHaveCount(0);
+});
