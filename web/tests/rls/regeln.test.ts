@@ -78,10 +78,11 @@ test('Verwalter liest die Stilvorlage eines Mitglieds nicht', async () => {
   expect(r.rowCount).toBe(0);
 });
 
-test('Angemeldete lesen Themen, schreiben sie aber nicht', async () => {
-  await db.query(`insert into themen (branche, woche, themen, ohne_suche) values ('IT', '2026-12-14', '[]', false)`);
+test('Mitglieder lesen die Themen ihrer Firma, schreiben sie aber nicht direkt', async () => {
+  await db.query(`insert into themen (firma_id, branche, woche, themen, ohne_suche) values ($1, 'IT', '2026-12-14', '[]', false)`, [firmaA]);
   const r = await als(db, a2, () => db.query(`select branche from themen`));
   expect(r.rowCount).toBe(1);
+  expect((await als(db, b1, () => db.query(`select branche from themen`))).rowCount).toBe(0);
   await expect(als(db, a2, () => db.query(`insert into themen (branche, woche, themen, ohne_suche) values ('X', '2026-12-14', '[]', false)`))).rejects.toThrow();
 });
 

@@ -1,9 +1,9 @@
 'use client';
 import { useActionState } from 'react';
-import { firmaAnlegen } from './aktionen';
+import { firmaAnlegen, type Meldung } from '@/app/(app)/aktionen';
 
 export function FirmaAnlegen() {
-  const [stand, aktion, laeuft] = useActionState(firmaAnlegen, { fehler: null });
+  const [stand, aktion, laeuft] = useActionState<Meldung, FormData>(firmaAnlegen, { fehler: null });
   return (
     <form action={aktion} className="field">
       <label htmlFor="name">Name der Firma</label>

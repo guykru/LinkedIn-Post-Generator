@@ -1,0 +1,42 @@
+import type { Profil, Thema, Variante } from '@/lib/post-logic';
+
+export type Rolle = 'verwalter' | 'mitglied';
+export type Fehlercode =
+  | 'nicht_angemeldet' | 'keine_firma' | 'verboten' | 'eingabe' | 'nicht_gefunden' | 'ueberarbeitungen_aufgebraucht'
+  | 'kein_schluessel' | 'schluessel_ungueltig' | 'monatslimit' | 'limit' | 'antwort_unlesbar' | 'unbekannt';
+
+export interface Fehlerkoerper { fehler: Fehlercode; meldung: string; link?: string }
+export interface Antwort { status: number; body?: unknown; strom?: AsyncIterable<string> }
+
+export interface NeuerEntwurf {
+  titel: string; ton: string; varianten: Variante[]; pruefen: string[];
+  quelle: { titel: string; url: string | null } | null;
+}
+export interface GespeicherterEntwurf extends NeuerEntwurf { id: string; ueberarbeitungen: number }
+
+/** Alles, was die Abläufe aus der Datenbank brauchen, immer mit den Rechten der angemeldeten Person. */
+export interface Daten {
+  user(): Promise<{ id: string; email: string } | null>;
+  mitgliedschaft(): Promise<{ firmaId: string; rolle: Rolle } | null>;
+  chiffre(): Promise<string | null>;
+  profil(firmaId: string): Promise<{ profil: Profil; stil: string }>;
+  buchen(firmaId: string): Promise<{ erlaubt: boolean; posts: number; limit: number }>;
+  zuruecknehmen(firmaId: string): Promise<void>;
+  entwurfSpeichern(e: NeuerEntwurf, firmaId: string): Promise<string>;
+  entwurfLaden(id: string): Promise<GespeicherterEntwurf | null>;
+  entwurfAktualisieren(id: string, varianten: Variante[], ueberarbeitungen: number): Promise<void>;
+  themenLaden(branche: string, woche: string): Promise<{ themen: unknown; ohne_suche: boolean } | null>;
+  themenSpeichern(branche: string, woche: string, themen: Thema[], ohneSuche: boolean): Promise<void>;
+  schluesselSetzen(chiffre: string, endung: string): Promise<void>;
+  schluesselEntfernen(): Promise<void>;
+  limitSetzen(limit: number): Promise<void>;
+}
+
+export interface Ki {
+  text(a: { prompt: string; maxTokens: number; websuche?: boolean }): Promise<string>;
+  strom(a: { prompt: string; maxTokens: number }): AsyncIterable<string>;
+  /** Kleinster Aufruf, der zeigt, ob der Schlüssel gilt. Wirft sonst. */
+  pruefen(): Promise<void>;
+}
+
+export interface Umfeld { daten: Daten; ki: (schluessel: string) => Ki; secret: string; heute: Date }

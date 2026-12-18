@@ -47,3 +47,10 @@ export async function als<T>(db: Client, userId: string, fn: () => Promise<T>): 
     throw e;
   }
 }
+
+/** Weitere Verbindung zur Testdatenbank, für gleichzeitige Anfragen. */
+export async function weitereVerbindung(): Promise<Client> {
+  const c = new Client({ connectionString: urlFuer(DB) });
+  await c.connect();
+  return c;
+}

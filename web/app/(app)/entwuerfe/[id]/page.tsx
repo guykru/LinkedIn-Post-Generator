@@ -1,0 +1,12 @@
+import { notFound } from 'next/navigation';
+import { supabaseAufServer } from '@/lib/supabase/server';
+import { Ergebnis, type EntwurfAnsicht } from '@/components/ergebnis';
+
+export default async function Entwurf({ params }: PageProps<'/entwuerfe/[id]'>) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  const db = await supabaseAufServer();
+  const { data } = await db.from('entwuerfe').select('id, varianten, pruefen, quelle').eq('id', id).maybeSingle();
+  if (!data) notFound();
+  return <Ergebnis entwurf={data as EntwurfAnsicht} />;
+}
