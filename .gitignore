@@ -1,2 +1,7 @@
 node_modules/
 .DS_Store
+.superpowers/
+.next/
+.env*.local
+test-results/
+playwright-report/
