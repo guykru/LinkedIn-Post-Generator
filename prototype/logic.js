@@ -370,6 +370,7 @@ export function buildHookPrompt({ text, profil, einstellungen }) {
     'Schlage dann drei stärkere Einstiege vor, die die erste Zeile ersetzen können. Jeder höchstens 140 Zeichen, jeder mit einem anderen Mittel:',
     'eine konkrete Szene, eine überraschende Beobachtung, eine klare These. Sie müssen zum Rest des Posts passen, der unverändert bleibt.',
     'Die Vorschläge dürfen nur Angaben verwenden, die schon im Post stehen. Keine Übertreibung, kein Köder, der im Post nicht eingelöst wird.',
+    'Gib jedem Vorschlag eine eigene Note nach demselben Massstab wie der ersten Zeile: die Note, die der Post mit diesem Einstieg bekäme. Sei dabei genauso streng, ein Vorschlag ist nicht automatisch besser.',
     '',
     profilBlock(profil),
     '',
@@ -384,17 +385,35 @@ export function buildHookPrompt({ text, profil, einstellungen }) {
     `Der ganze Post:\n<post>\n${clip(text)}\n</post>`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"note": 7, "urteil": "ein Satz", "vorschlaege": ["Einstieg 1", "Einstieg 2", "Einstieg 3"]}',
+    '{"note": 7, "urteil": "ein Satz", "vorschlaege": [{"text": "Einstieg 1", "note": 8}, {"text": "Einstieg 2", "note": 8}, {"text": "Einstieg 3", "note": 9}]}',
   ].join('\n');
 }
 
+const hookNote = (wert) => {
+  const n = typeof wert === 'boolean' || wert === null || wert === undefined || wert === '' ? NaN : Number(wert);
+  return Number.isFinite(n) ? Math.min(10, Math.max(1, Math.round(n))) : null;
+};
+// Ein Vorschlag ist ein Text mit eigener Note. Ältere Entwürfe haben nur den Text gespeichert.
+export function hookVorschlag(v) {
+  if (typeof v === 'string') return { text: v.trim(), note: null };
+  if (v && typeof v === 'object' && typeof v.text === 'string') return { text: v.text.trim(), note: hookNote(v.note) };
+  return { text: '', note: null };
+}
 export function parseHook(value) {
   if (!value || typeof value !== 'object') throw new Error('Die Antwort enthielt keine Bewertung.');
-  const n = typeof value.note === 'boolean' || value.note === null || value.note === '' ? NaN : Number(value.note);
-  if (!Number.isFinite(n)) throw new Error('Die Antwort enthielt keine Note.');
-  const vorschlaege = (Array.isArray(value.vorschlaege) ? value.vorschlaege : []).filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()).slice(0, 3);
+  const note = hookNote(value.note);
+  if (note === null) throw new Error('Die Antwort enthielt keine Note.');
+  const vorschlaege = (Array.isArray(value.vorschlaege) ? value.vorschlaege : []).map(hookVorschlag).filter((v) => v.text).slice(0, 3);
   if (!vorschlaege.length) throw new Error('Die Antwort enthielt keine Vorschläge.');
-  return { note: Math.min(10, Math.max(1, Math.round(n))), urteil: typeof value.urteil === 'string' ? value.urteil.trim() : '', vorschlaege };
+  return { note, urteil: typeof value.urteil === 'string' ? value.urteil.trim() : '', vorschlaege };
+}
+// Nach «Übernehmen»: Die Note des gewählten Satzes wird zur Note des Posts. Ohne Note wird die Bewertung verworfen.
+export function nachHookWechsel(hook, text) {
+  if (!hook || !Array.isArray(hook.vorschlaege)) return null;
+  const alle = hook.vorschlaege.map(hookVorschlag);
+  const gewaehlt = alle.find((v) => v.text === text);
+  if (!gewaehlt || gewaehlt.note === null) return null;
+  return { note: gewaehlt.note, urteil: '', vorschlaege: alle.filter((v) => v !== gewaehlt), uebernommen: true };
 }
 
 // ---------- Karussell ----------

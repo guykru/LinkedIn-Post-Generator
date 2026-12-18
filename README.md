@@ -11,7 +11,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Interview statt leerem Blatt:** zwei, drei Stichworte eingeben, drei Rückfragen beantworten, drei Varianten bekommen.
 - **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle.
 - **Bild zu jedem Post:** quadratisches Bild mit flexunite-Logo, flexunite-Farben und der Kernaussage als Schlagzeile.
-- **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor. Ein Klick ersetzt nur die erste Zeile.
+- **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor, jeden mit der Note, die der Post damit bekäme. Ein Klick ersetzt nur die erste Zeile und zeigt die neue Note.
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
 - **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
 - **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
@@ -35,7 +35,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 ![Bild zum Post im flexunite-Look](docs/images/bild.png)
 
-<img src="docs/images/hook.png" alt="Hook-Check: Note für den ersten Satz und drei stärkere Einstiege" width="560">
+<img src="docs/images/hook.png" alt="Hook-Check: Note für den ersten Satz und drei stärkere Einstiege mit eigener Note" width="560">
 
 <img src="docs/images/karussell.png" alt="Karussell mit fünf Folien im flexunite-Look, als PDF" width="560">
 
@@ -47,6 +47,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 18.12.2026 | Hook-Check: Jeder vorgeschlagene Einstieg zeigt, auf wie viele Punkte der Post damit käme. Nach «Übernehmen» steht die neue Note oben |
 | 18.12.2026 | Knopf «In LinkedIn öffnen»: öffnet das Beitragsfenster mit dem Text, dort Bild anhängen und posten oder als Entwurf speichern |
 | 18.12.2026 | Posts, die Anfragen bringen: Ziel «Anfragen gewinnen» mit eigenen Angeboten und Kontaktweg, Standard ist ein Stichwort im Kommentar |
 | 18.12.2026 | Redaktionskalender mit Erinnerungen für Outlook, Kommentar-Helfer, Serien, Posts aus Ticket oder Notiz und Lernkurve aus den eigenen Ergebnissen |

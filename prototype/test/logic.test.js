@@ -182,7 +182,7 @@ test('buildHookPrompt nennt den ersten Satz, den Post und die Ehrlichkeitsregel'
 
 test('parseHook liefert Note, Urteil und bis zu drei Vorschläge', () => {
   const r = L.parseHook({ note: 6.6, urteil: ' Solide. ', vorschlaege: [' A ', '', 'B', 'C', 'D', 4] });
-  assert.deepEqual(r, { note: 7, urteil: 'Solide.', vorschlaege: ['A', 'B', 'C'] });
+  assert.deepEqual(r, { note: 7, urteil: 'Solide.', vorschlaege: [{ text: 'A', note: null }, { text: 'B', note: null }, { text: 'C', note: null }] });
   assert.equal(L.parseHook({ note: 55, urteil: '', vorschlaege: ['A'] }).note, 10);
   assert.equal(L.parseHook({ note: '4', urteil: '', vorschlaege: ['A'] }).note, 4);
   assert.throws(() => L.parseHook({ note: 'gut', vorschlaege: ['A'] }));
@@ -426,4 +426,22 @@ test('linkedinUrl lässt den Text weg, wenn die Adresse zu lang würde', () => {
   assert.equal(url.searchParams.get('shareActive'), 'true');
   assert.equal(url.searchParams.get('text'), null);
   assert.equal(new URL(L.linkedinUrl('')).searchParams.get('text'), null);
+});
+
+test('parseHook liest zu jedem Vorschlag die eigene Note', () => {
+  const r = L.parseHook({ note: 5, urteil: '', vorschlaege: [{ text: ' A ', note: 8.4 }, { text: 'B', note: 99 }, { text: 'C', note: 'gut' }, { text: '', note: 9 }] });
+  assert.deepEqual(r.vorschlaege, [{ text: 'A', note: 8 }, { text: 'B', note: 10 }, { text: 'C', note: null }]);
+});
+
+test('buildHookPrompt verlangt eine Note pro Vorschlag nach demselben Massstab', () => {
+  const p = L.buildHookPrompt({ text: 'x', profil: {} });
+  assert.ok(p.includes('{"text": "Einstieg 1", "note": 8}'));
+  assert.ok(p.includes('demselben Massstab'));
+});
+
+test('nachHookWechsel zeigt die Note des übernommenen Satzes und behält die übrigen Vorschläge', () => {
+  const hook = { note: 6, urteil: 'alt', vorschlaege: [{ text: 'A', note: 8 }, { text: 'B', note: 7 }] };
+  assert.deepEqual(L.nachHookWechsel(hook, 'A'), { note: 8, urteil: '', vorschlaege: [{ text: 'B', note: 7 }], uebernommen: true });
+  assert.equal(L.nachHookWechsel({ note: 6, urteil: '', vorschlaege: ['A', 'B'] }, 'A'), null);
+  assert.equal(L.nachHookWechsel(null, 'A'), null);
 });

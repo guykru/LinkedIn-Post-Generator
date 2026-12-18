@@ -151,7 +151,11 @@ td { padding: 9px 12px 9px 0; border-top: 1px solid var(--line); overflow-wrap: 
 .note .knoten span.an { background: var(--green); border-color: var(--green); }
 .vorschlaege { list-style: none; padding: 0 !important; display: flex; flex-direction: column; }
 .vorschlaege li { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 12px 0; border-top: 1px solid var(--line); }
-.vorschlaege li p { font-weight: 600; }
+.vorschlaege li p { font-weight: 600; flex: 1; }
+.punkte { flex: none; width: 46px; display: flex; flex-direction: column; align-items: center; line-height: 1.1; color: var(--muted); }
+.punkte strong { font-size: 24px; font-weight: 800; color: var(--text); }
+.punkte small { font-size: 12px; font-weight: 600; }
+.punkte.mehr strong, .punkte.mehr small { color: var(--green); }
 .vorschlaege .btn { flex: none; }
 .folien { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .folie { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
