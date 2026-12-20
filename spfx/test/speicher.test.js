@@ -166,3 +166,71 @@ test('auf einem anderen Gerät ist der Schlüssel nicht lesbar und muss neu eing
   assert.equal(await anderes.lies(), null);
   assert.equal(await anderes.anderesGeraet(), true);
 });
+
+// Befund 1 der vierten Prüfung: jedes Gerät hat seine eigene verschlüsselte Kopie
+test('zwei Geräte: nach der Eingabe auf Gerät B liest auch Gerät A den Schlüssel noch', async () => {
+  const graph = fakeGraph();
+  const a = await neuerGeraeteschluessel(), b = await neuerGeraeteschluessel();
+  const geraetA = oeffneSpeicher(graph, { geraeteschluessel: async () => a }).schluessel;
+  const geraetB = oeffneSpeicher(graph, { geraeteschluessel: async () => b }).schluessel;
+  await geraetA.setze('sk-ant-1');
+  assert.equal(await geraetB.anderesGeraet(), true);
+  await geraetB.setze('sk-ant-1');
+  assert.equal(await geraetA.lies(), 'sk-ant-1');
+  assert.equal(await geraetB.lies(), 'sk-ant-1');
+  assert.equal(await geraetA.anderesGeraet(), false);
+  // wieder auf A eingeben sperrt B nicht aus
+  await geraetA.setze('sk-ant-1');
+  assert.equal(await geraetB.lies(), 'sk-ant-1');
+  const roh = graph.dateien.get('linkedin-post-generator/schluessel.json');
+  assert.ok(!roh.includes('sk-ant-1'));
+  assert.equal(JSON.parse(roh).kopien.length, 2);
+});
+
+test('ein neuer Schlüssel auf einem Gerät verwirft die alten Kopien der anderen Geräte', async () => {
+  const graph = fakeGraph();
+  const a = await neuerGeraeteschluessel(), b = await neuerGeraeteschluessel();
+  const geraetA = oeffneSpeicher(graph, { geraeteschluessel: async () => a }).schluessel;
+  const geraetB = oeffneSpeicher(graph, { geraeteschluessel: async () => b }).schluessel;
+  await geraetA.setze('sk-ant-alt');
+  await geraetB.setze('sk-ant-alt');
+  await geraetB.setze('sk-ant-neu');
+  assert.equal(await geraetA.lies(), null);
+  assert.equal(await geraetA.anderesGeraet(), true);
+  assert.equal(await geraetB.lies(), 'sk-ant-neu');
+});
+
+test('eine Kopie aus der Version mit nur einem Gerät gilt weiter, auch wenn ein zweites Gerät dazukommt', async () => {
+  const graph = fakeGraph();
+  const a = await neuerGeraeteschluessel(), b = await neuerGeraeteschluessel();
+  const { verschluessle } = await import('../src/m365/tresor.js');
+  graph.dateien.set('linkedin-post-generator/schluessel.json', JSON.stringify(await verschluessle(a, 'sk-ant-1')));
+  const geraetA = oeffneSpeicher(graph, { geraeteschluessel: async () => a }).schluessel;
+  assert.equal(await geraetA.lies(), 'sk-ant-1');
+  await oeffneSpeicher(graph, { geraeteschluessel: async () => b }).schluessel.setze('sk-ant-1');
+  assert.equal(await geraetA.lies(), 'sk-ant-1');
+});
+
+test('höchstens 10 Geräte-Kopien, die älteste fällt weg', async () => {
+  const graph = fakeGraph();
+  const geraete = [];
+  for (let i = 0; i < 11; i++) {
+    const k = await neuerGeraeteschluessel();
+    geraete.push(oeffneSpeicher(graph, { geraeteschluessel: async () => k }).schluessel);
+    await geraete[i].setze('sk-ant-1');
+  }
+  assert.equal(JSON.parse(graph.dateien.get('linkedin-post-generator/schluessel.json')).kopien.length, 10);
+  assert.equal(await geraete[0].lies(), null);
+  assert.equal(await geraete[10].lies(), 'sk-ant-1');
+});
+
+test('loesche entfernt den Schlüssel auf allen Geräten', async () => {
+  const graph = fakeGraph();
+  const a = await neuerGeraeteschluessel(), b = await neuerGeraeteschluessel();
+  const geraetA = oeffneSpeicher(graph, { geraeteschluessel: async () => a }).schluessel;
+  const geraetB = oeffneSpeicher(graph, { geraeteschluessel: async () => b }).schluessel;
+  await geraetA.setze('sk-ant-1'); await geraetB.setze('sk-ant-1');
+  await geraetB.loesche();
+  assert.equal(await geraetA.lies(), null);
+  assert.equal(await geraetA.anderesGeraet(), false);
+});

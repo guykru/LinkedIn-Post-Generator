@@ -94,7 +94,9 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
     res.writeHead(200, { ...KOPF, 'content-type': 'application/x-ndjson; charset=utf-8' });
     res.flushHeaders();
     try {
-      sende({ text: await frageClaude((p, o) => aktuell.beta.messages.stream(p, o), body, (delta) => sende({ delta }), abbruch.signal, { modell, verbrauch }) });
+      const quellen = [];
+      const text = await frageClaude((p, o) => aktuell.beta.messages.stream(p, o), body, (delta) => sende({ delta }), abbruch.signal, { modell, verbrauch, quellen });
+      sende(body.webSearch ? { text, quellen } : { text });
     } catch (e) {
       if (abbruch.signal.aborted) return;
       const m = uebersetze(e);

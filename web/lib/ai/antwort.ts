@@ -1,3 +1,5 @@
+import { quellenAusAntwort } from '@/lib/post-logic';
+
 // Wertet aus, wie eine Antwort von Claude endet. Ohne Netz und ohne SDK, damit es mit erfundenen Antworten testbar ist.
 // Dieselben Regeln wie in server/server.js: pausierte Suche fortsetzen, abgeschnittene und abgelehnte Antworten melden.
 
@@ -24,8 +26,11 @@ function antwortText(content: Block[]): string {
   return content.slice(letzter + 1).filter((b) => b.type === 'text').map((b) => b.text ?? '').join('');
 }
 
-/** Ruft Claude und setzt eine pausierte Websuche fort, bis die Antwort fertig ist. */
-export async function mitFortsetzung(rufe: (messages: Nachrichten, container?: string) => Promise<Nachricht>, prompt: string): Promise<string> {
+/**
+ * Ruft Claude und setzt eine pausierte Websuche fort, bis die Antwort fertig ist.
+ * quellen bekommt die Adressen, die die Websuche geliefert hat (zum Prüfen der Quellen-Links).
+ */
+export async function mitFortsetzung(rufe: (messages: Nachrichten, container?: string) => Promise<Nachricht>, prompt: string, quellen: string[] = []): Promise<string> {
   let messages: Nachrichten = [{ role: 'user', content: prompt }];
   let container: string | undefined;
   const alles: Block[] = [];
@@ -38,6 +43,7 @@ export async function mitFortsetzung(rufe: (messages: Nachrichten, container?: s
       continue;
     }
     pruefeEnde(antwort.stop_reason);
+    quellen.push(...quellenAusAntwort(alles));
     return antwortText(alles);
   }
   throw new KiAbbruch('suche_zu_lang');

@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'vitest';
-import { randomBytes } from 'node:crypto';
+import { createHmac, randomBytes } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
 import * as ablauf from '@/lib/ai/ablauf';
 import type { Daten, Ki, Umfeld, GespeicherterEntwurf, Verbrauch } from '@/lib/ai/typen';
@@ -37,7 +37,7 @@ let zustand: {
   kosten: { firmaId: string; verbrauch: Verbrauch; usd: number }[];
   budgetErreicht: boolean; budget: number;
   kostenrahmen: { budget: number; hilfenProTag: number } | null;
-  themenSchloesser: string[]; themenSpeichernScheitert: boolean;
+  themenSchloesser: string[]; themenSpeichernScheitert: boolean; kiQuellen: string[];
   kiAntwort: string | Error;
   gespeicherterSchluessel: { chiffre: string; endung: string; themenSchloss: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
@@ -101,7 +101,9 @@ function umfeld(): Umfeld {
       zustand.hilfen += 1;
       return { erlaubt: true, limit: zustand.hilfenLimit };
     },
-    ueberarbeitungZuruecknehmen: async (id) => {
+    ueberarbeitungZuruecknehmen: async (id, schloss) => {
+      // Wie die Datenbank: nur mit dem Schloss, das der Server aus seinem Geheimnis ableitet
+      if (schloss !== createHmac('sha256', SECRET).update(JSON.stringify(['themen-schloss', 'firma-1'])).digest('base64url')) throw new Error('falsches Schloss');
       const e = zustand.entwuerfe.find((x) => x.id === id);
       if (e && e.ueberarbeitungen > 0) e.ueberarbeitungen -= 1;
     },
@@ -111,8 +113,9 @@ function umfeld(): Umfeld {
   };
   const dazu = (v: Verbrauch, x: Verbrauch) => { v.eingabe += x.eingabe; v.ausgabe += x.ausgabe; v.suchen += x.suchen; };
   const ki = (schluessel: string): Ki => ({
-    text: async ({ prompt, websuche, stufe, maxTokens, verbrauch }) => {
+    text: async ({ prompt, websuche, stufe, maxTokens, verbrauch, quellen }) => {
       zustand.kiAufrufe.push({ prompt, websuche, schluessel, stufe, maxTokens });
+      if (websuche && quellen) quellen.push(...zustand.kiQuellen);
       zustand.waehrendKi?.();
       if (zustand.kiAntwort instanceof Error) { dazu(verbrauch, zustand.fehlerVerbrauch); throw zustand.kiAntwort; }
       dazu(verbrauch, { ...zustand.kiVerbrauch, suchen: websuche ? 2 : 0 });
@@ -145,7 +148,7 @@ beforeEach(() => {
     posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
     hilfen: 0, hilfenLimit: 40,
     kiVerbrauch: { eingabe: 2000, ausgabe: 1000, suchen: 0 }, fehlerVerbrauch: { eingabe: 0, ausgabe: 0, suchen: 0 }, abbruchVerbrauch: { eingabe: 2000, ausgabe: 5, suchen: 0 },
-    waehrendKi: null, kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false,
+    waehrendKi: null, kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false, kiQuellen: ['https://example.com/'],
   };
 });
 
@@ -254,12 +257,12 @@ test('fragen: drei Rückfragen ohne ß, zählt nicht als Post', async () => {
 });
 
 test('themen: sucht einmal pro Branche und Woche, danach kommt die gespeicherte Liste', async () => {
-  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Große Lücke', warum: 'w', quelle_titel: 'q', quelle_url: 'javascript:alert(1)' }] });
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Große Lücke', warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com' }, { rubrik: 'KI', titel: 'Böser Link', warum: 'w', quelle_titel: 'q', quelle_url: 'javascript:alert(1)' }] });
   const a = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
   expect(a.status).toBe(200);
   const body = a.body as { themen: { titel: string; quelle_url: string | null }[]; ohneSuche: boolean; stand: string };
   expect(body.themen[0].titel).toBe('Grosse Lücke');
-  expect(body.themen[0].quelle_url).toBeNull();
+  expect(body.themen.map((t) => t.titel)).toEqual(['Grosse Lücke']);
   expect(body.ohneSuche).toBe(false);
   expect(zustand.kiAufrufe).toHaveLength(1);
   expect(zustand.kiAufrufe[0].websuche).toBe(true);
@@ -267,6 +270,20 @@ test('themen: sucht einmal pro Branche und Woche, danach kommt die gespeicherte 
   expect(b.status).toBe(200);
   expect(zustand.kiAufrufe).toHaveLength(1);
   expect(zustand.posts).toBe(0);
+});
+
+test('themen: ein Link, den die Websuche nicht geliefert hat, gilt nicht als Quelle', async () => {
+  zustand.kiQuellen = ['https://heise.de/news/echt'];
+  zustand.kiAntwort = JSON.stringify({ themen: [
+    { rubrik: 'A', titel: 'Belegt', warum: 'w', quelle_titel: 'Heise', quelle_url: 'https://www.heise.de/news/echt/' },
+    { rubrik: 'B', titel: 'Erfunden', warum: 'w', quelle_titel: 'Blog', quelle_url: 'https://erfunden.example/x' },
+  ] });
+  const a = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
+  expect((a.body as { themen: { titel: string }[] }).themen.map((t) => t.titel)).toEqual(['Belegt']);
+  zustand.kiQuellen = [];
+  zustand.themen.clear();
+  zustand.kiAntwort = JSON.stringify({ themen: [{ rubrik: 'B', titel: 'Erfunden', warum: 'w', quelle_titel: 'Blog', quelle_url: 'https://erfunden.example/x' }] });
+  expect((await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' })).body).toMatchObject({ fehler: 'antwort_unlesbar' });
 });
 
 test('themen mit Suchgebiet: sucht einmal je Suchgebiet und Woche, die Wochenliste bleibt getrennt', async () => {

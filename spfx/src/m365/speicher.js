@@ -1,10 +1,11 @@
 // Speicher im App-Ordner des OneDrive der angemeldeten Person (Microsoft Graph, Recht Files.ReadWrite.AppFolder).
 // Gleiche Form wie der Speicher in Claude und auf dem Server, damit app.js alle gleich benutzen kann.
 import { ENTWUERFE, pruefungFuer } from '../oberflaeche/pfade.js';
-import { entschluessle, verschluessle } from './tresor.js';
+import { entschluessle, fingerabdruck, verschluessle } from './tresor.js';
 
 const fehler = (code, message) => Object.assign(new Error(message), { code });
 const GRUPPE = 5;
+const KOPIEN = 10; // höchstens so viele Geräte mit eigener Kopie des Anthropic-Schlüssels
 const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugriff die Berechtigung Files.ReadWrite.AppFolder bestätigen.';
 
 // graph: { get(url), put(url, body), delete(url) }, Fehler tragen statusCode
@@ -74,24 +75,61 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', gera
   };
 
   const datei = (name) => ({ lies: () => lies(name), setze: (wert) => schreibe(name, wert) });
+  // schluessel.json: { v: 2, kopien: [{ iv, daten, fp, zeit }] }, eine verschlüsselte Kopie je Gerät. Jedes Gerät
+  // erkennt seine eigene daran, dass sein Geräteschlüssel sie öffnet. fp ist der Fingerabdruck des Anthropic-Schlüssels.
+  const kopienAus = (o) => {
+    if (!o) return [];
+    if (o.v === 2 && Array.isArray(o.kopien)) return o.kopien.filter((k) => k && typeof k.iv === 'string' && typeof k.daten === 'string');
+    if (o.v === 1) return [{ iv: o.iv, daten: o.daten }];
+    return [];
+  };
+  // Liest die eigene Kopie. Ergebnis: { wert, kopien, eigene } (eigene = Index oder -1)
+  async function eigeneKopie(o) {
+    const kopien = kopienAus(o);
+    const k = await geraeteschluessel();
+    for (let i = 0; i < kopien.length; i++) {
+      const wert = await entschluessle(k, kopien[i]);
+      if (wert !== null) return { wert, kopien, eigene: i };
+    }
+    return { wert: null, kopien, eigene: -1 };
+  }
+  async function schreibeKopie(wert, kopien, eigene) {
+    const fp = await fingerabdruck(wert);
+    // Andere Geräte behalten ihre Kopie nur, wenn sie denselben Schlüssel enthält. Ein neuer Schlüssel gilt sonst
+    // nur hier, und die anderen Geräte fragen einmal danach.
+    const andere = kopien.filter((k, i) => i !== eigene && k.fp === fp);
+    const neu = { ...(await verschluessle(await geraeteschluessel(), wert)), fp, zeit: Date.now() };
+    delete neu.v;
+    const alle = [...andere, neu].sort((x, y) => (x.zeit || 0) - (y.zeit || 0)).slice(-KOPIEN);
+    await schreibe('schluessel.json', { v: 2, kopien: alle });
+  }
   const schluessel = {
     async lies() {
       const o = await lies('schluessel.json');
       if (!o) return null;
       if (typeof o.schluessel === 'string') {
         // Von früher noch lesbar gespeichert: gleich verschlüsseln
-        if (geraeteschluessel) await schreibe('schluessel.json', await verschluessle(await geraeteschluessel(), o.schluessel));
+        if (geraeteschluessel) await schreibeKopie(o.schluessel, [], -1);
         return o.schluessel;
       }
-      if (o.v === 1 && geraeteschluessel) return entschluessle(await geraeteschluessel(), o);
-      return null;
+      if (!geraeteschluessel) return null;
+      const { wert, kopien, eigene } = await eigeneKopie(o);
+      // Kopie aus der Zeit mit nur einem Gerät: in die neue Form bringen, damit sie neben anderen Geräten bestehen bleibt
+      if (wert !== null && !kopien[eigene].fp) await schreibeKopie(wert, kopien, eigene);
+      return wert;
     },
-    // true, wenn ein Schlüssel da ist, aber auf einem anderen Gerät verschlüsselt wurde
+    // true, wenn ein Schlüssel da ist, aber nur auf anderen Geräten verschlüsselt wurde
     async anderesGeraet() {
       const o = await lies('schluessel.json');
-      return !!(o && o.v === 1 && geraeteschluessel && (await entschluessle(await geraeteschluessel(), o)) === null);
+      if (!geraeteschluessel || !kopienAus(o).length) return false;
+      return (await eigeneKopie(o)).wert === null;
     },
-    setze: async (wert) => schreibe('schluessel.json', geraeteschluessel ? await verschluessle(await geraeteschluessel(), wert) : { schluessel: wert }),
+    async setze(wert) {
+      if (!geraeteschluessel) return schreibe('schluessel.json', { schluessel: wert });
+      const { kopien, eigene } = await eigeneKopie(await lies('schluessel.json'));
+      await schreibeKopie(wert, kopien, eigene);
+    },
+    // Entfernt den Schlüssel auf allen Geräten
     loesche: () => loesche('schluessel.json'),
   };
   // Modell und Monatslimit, und der Verbrauch je Monat und Modell (für die Kostenbremse)

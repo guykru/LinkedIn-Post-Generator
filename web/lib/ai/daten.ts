@@ -79,8 +79,8 @@ export async function supabaseDaten(): Promise<Daten> {
       const z = (pruefe(await db.rpc('hilfe_buchen', { p_firma: firmaId })) as { erlaubt: boolean; limit_pro_tag: number }[])[0];
       return { erlaubt: z.erlaubt, limit: z.limit_pro_tag };
     },
-    async ueberarbeitungZuruecknehmen(id) {
-      pruefe(await db.rpc('ueberarbeitung_zuruecknehmen', { p_entwurf: id }));
+    async ueberarbeitungZuruecknehmen(id, schloss) {
+      pruefe(await db.rpc('ueberarbeitung_zuruecknehmen', { p_entwurf: id, p_schloss: schloss }));
     },
     async schluesselSetzen(chiffre, endung, themenSchloss) {
       pruefe(await db.rpc('firmenschluessel_setzen', { p_chiffre: chiffre, p_endung: endung, p_themen_schloss: themenSchloss }));

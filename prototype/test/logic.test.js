@@ -578,3 +578,56 @@ test('lokalerTag nimmt das Datum der Ortszeit, nicht der Weltzeit', () => {
   assert.equal(L.lokalerTag(d), '2027-01-01');
   assert.equal(L.lokalerTag(new Date(2026, 11, 9, 23, 59)), '2026-12-09');
 });
+
+// Befund 2 der vierten Prüfung: Quellen-Links nur, wenn die Websuche sie wirklich geliefert hat
+test('quellenAusAntwort sammelt die Adressen der Suchtreffer und der Zitate', () => {
+  const q = L.quellenAusAntwort([
+    { type: 'server_tool_use', name: 'web_search' },
+    { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://www.heise.de/news/a.html', title: 'A' }, { type: 'web_search_result', url: 'javascript:alert(1)' }] },
+    { type: 'web_search_tool_result', content: { type: 'web_search_tool_result_error', error_code: 'max_uses_exceeded' } },
+    { type: 'text', text: 'x', citations: [{ type: 'web_search_result_location', url: 'https://golem.de/b' }] },
+    { type: 'text', text: 'y' },
+  ]);
+  assert.deepEqual(q, ['https://www.heise.de/news/a.html', 'https://golem.de/b']);
+  assert.deepEqual(L.quellenAusAntwort(null), []);
+});
+
+test('parseTopics mit Suchtreffern behält nur Themen, deren Link in den Treffern vorkommt', () => {
+  const themen = { themen: [
+    { titel: 'Belegt', quelle_titel: 'Heise', quelle_url: 'https://heise.de/news/a.html/' },
+    { titel: 'Erfunden', quelle_titel: 'Blog', quelle_url: 'https://erfunden.example/x' },
+    { titel: 'Ohne Link', quelle_titel: 'Irgendwo' },
+    { titel: 'Mit Anker', quelle_url: 'https://golem.de/b#abschnitt' },
+  ] };
+  const r = L.parseTopics(themen, ['https://www.heise.de/news/a.html', 'https://golem.de/b']);
+  assert.deepEqual(r.map((t) => t.titel), ['Belegt', 'Mit Anker']);
+  assert.equal(r[0].quelle_url, 'https://heise.de/news/a.html/');
+  // keine Treffer: kein Thema gilt als belegt
+  assert.throws(() => L.parseTopics(themen, []), /belegt/);
+  // ohne Liste (Suche nicht möglich): wie bisher
+  assert.equal(L.parseTopics(themen).length, 4);
+});
+
+// Befund 3 der vierten Prüfung: Vor der PIN zeigt die Docker-Version nicht «in diesem Browser»
+test('speicherOrt: verbunden zählt der Ort, gesperrt hinter der PIN auch, sonst der Browser', () => {
+  assert.equal(L.speicherOrt({ remote: true, ort: 'server' }), 'server');
+  assert.equal(L.speicherOrt({ remote: true, ort: '' }), 'claude');
+  assert.equal(L.speicherOrt({ remote: false, ort: 'server', gesperrt: true }), 'server');
+  assert.equal(L.speicherOrt({ remote: false, ort: 'server', gesperrt: false }), 'browser');
+  assert.equal(L.speicherOrt({ remote: false, ort: '', gesperrt: true }), 'browser');
+});
+
+// Befund 5 der vierten Prüfung: die Prüfung läuft bei jedem Post, darum ohne Fehlalarm bei CVE und eigenen Angaben
+test('findeVertrauliches meldet CVE-Nummern nicht als Ticket und übergeht Angaben der Firma', () => {
+  assert.deepEqual(L.findeVertrauliches('Patch für CVE-2026-12345 und ISO-27001 jetzt einspielen.'), []);
+  assert.deepEqual(L.findeVertrauliches('Ticket INC123456 und OPS-42 offen.').map((f) => f.stelle), ['INC123456', 'OPS-42']);
+  const funde = L.findeVertrauliches('Schreib an info@flexunite.ch oder an max@kunde.ch', 'Kontakt: info@flexunite.ch');
+  assert.deepEqual(funde.map((f) => f.stelle), ['max@kunde.ch']);
+});
+
+test('vertraulichHinweis passt den Satz an die Herkunft des Posts an', () => {
+  const f = [{ grund: 'IP-Adresse', stelle: '10.0.0.1' }];
+  assert.match(L.vertraulichHinweis(f, true), /^Aus der Notiz ist etwas Vertrauliches im Text geblieben: IP-Adresse «10\.0\.0\.1»/);
+  assert.match(L.vertraulichHinweis(f, false), /^Im Text steht etwas, das vertraulich sein könnte: IP-Adresse «10\.0\.0\.1»/);
+  assert.equal(L.vertraulichHinweis([], false), '');
+});

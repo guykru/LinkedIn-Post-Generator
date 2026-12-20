@@ -65,7 +65,9 @@ export function baueLaufzeit({ speicher, neuerClient, jetzt = () => new Date() }
     let text = '';
     const verbrauch = { eingabe: 0, ausgabe: 0 };
     try {
-      return { text: await frageClaude((p, o) => c.beta.messages.stream(p, o), { prompt, webSearch, modelTier }, (delta) => { text += delta; if (onText) onText({ text }); }, undefined, { modell: s.modell, verbrauch }) };
+      const quellen = [];
+      const antwort = await frageClaude((p, o) => c.beta.messages.stream(p, o), { prompt, webSearch, modelTier }, (delta) => { text += delta; if (onText) onText({ text }); }, undefined, { modell: s.modell, verbrauch, quellen });
+      return webSearch ? { text: antwort, quellen } : { text: antwort };
     } catch (e) { throw uebersetze(e); }
     finally { if (verbrauch.eingabe || verbrauch.ausgabe) await buche(s.modell, verbrauch); }
   }

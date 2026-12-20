@@ -114,3 +114,13 @@ test('fehlt jede Meldung, wird ein Abbruch aus Auftrag und Antwort geschätzt', 
   assert.ok(verbrauch.eingabe >= 300);
   assert.equal(verbrauch.ausgabe, 100);
 });
+
+test('mit Websuche sammelt quellen die Adressen der Suchtreffer über alle Fortsetzungen', async () => {
+  const { stream } = fakeStream([
+    { stop_reason: 'pause_turn', content: [{ type: 'server_tool_use' }, { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://a.ch/1' }] }] },
+    { stop_reason: 'end_turn', content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://b.ch/2' }] }, { type: 'text', text: '{}' }] },
+  ]);
+  const quellen = [];
+  await frageClaude(stream, { prompt: 'x', webSearch: true }, () => {}, undefined, { quellen });
+  assert.deepEqual(quellen, ['https://a.ch/1', 'https://b.ch/2']);
+});

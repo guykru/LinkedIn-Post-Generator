@@ -58,14 +58,22 @@ test('Varianten eines eigenen Entwurfs lassen sich direkt ändern, aber nicht be
   expect(r.rowCount).toBe(1);
 });
 
-test('eine gezählte Überarbeitung lässt sich zurückgeben, nur beim eigenen Entwurf und nicht unter null', async () => {
+test('eine gezählte Überarbeitung gibt nur der Server zurück, nur beim eigenen Entwurf und nicht unter null', async () => {
+  const SCHLOSS = 'schloss-des-servers-0123456789';
+  // Das Schloss der Firma ist gesetzt (der Server setzt es mit dem Schlüssel oder der ersten Themenliste)
+  await als(db, a2, () => db.query(`select themen_speichern('IT', ${WOCHE}, '', '[{"titel":"neu"}]'::jsonb, false, 'sig3', $1)`, [SCHLOSS]));
   const id = await entwurfVon(a2);
   await als(db, a2, () => db.query(`select ueberarbeitung_zaehlen($1)`, [id]));
-  await als(db, a1, () => db.query(`select ueberarbeitung_zuruecknehmen($1)`, [id]));
   const zaehler = async () => (await als(db, a2, () => db.query(`select ueberarbeitungen from entwuerfe where id = $1`, [id]))).rows[0].ueberarbeitungen;
+  // Befund 4 der vierten Prüfung: ohne den Nachweis des Servers lässt sich nichts zurücknehmen
+  await expect(als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1, null)`, [id]))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1, 'falsches-schloss-0123456789')`, [id]))).rejects.toThrow();
+  await expect(als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1)`, [id]))).rejects.toThrow();
   expect(await zaehler()).toBe(1);
-  await als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1)`, [id]));
-  await als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1)`, [id]));
+  await als(db, a1, () => db.query(`select ueberarbeitung_zuruecknehmen($1, $2)`, [id, SCHLOSS]));
+  expect(await zaehler()).toBe(1);
+  await als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1, $2)`, [id, SCHLOSS]));
+  await als(db, a2, () => db.query(`select ueberarbeitung_zuruecknehmen($1, $2)`, [id, SCHLOSS]));
   expect(await zaehler()).toBe(0);
 });
 

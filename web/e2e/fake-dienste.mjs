@@ -28,6 +28,7 @@ function zuruecksetzen(neu = {}) {
     anfragen: [],
     budgetUsd: neu.budgetUsd ?? 50,
     hilfen: neu.hilfen ?? 0,
+    kontoGeloescht: false,
     hilfenLimit: neu.hilfenLimit ?? 40,
     ...('ki' in neu ? { ki: neu.ki } : {}),
   };
@@ -95,6 +96,7 @@ const RPC = {
     return true;
   },
   firma_verlassen: () => null,
+  konto_loeschen: () => { z.kontoGeloescht = true; return null; },
   mitglieder_uebersicht: () => [{ user_id: USER.id, email: USER.email, rolle: z.tabellen.mitglieder[0].rolle, posts: z.tabellen.verbrauch[0].posts, usd: summe() }],
   kosten_buchen: (a) => { z.kosten.push({ eingabe: a.p_eingabe, ausgabe: a.p_ausgabe, suchen: a.p_suchen, usd: a.p_usd }); return null; },
   budget_pruefen: () => [{ erreicht: summe() >= z.budgetUsd, budget_usd: z.budgetUsd }],
@@ -133,13 +135,16 @@ const RPC = {
 };
 function summe() { return z.kosten.reduce((s, k) => s + k.usd, 0); }
 
-function sse(res, text) {
+// vorher: fertige Blöcke vor dem Text, etwa die Treffer einer Websuche
+function sse(res, text, vorher = []) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream' });
   const ev = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
   ev('message_start', { message: { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } });
-  ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-  for (const teil of text.match(/[\s\S]{1,7}/g) ?? []) ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: teil } });
-  ev('content_block_stop', { index: 0 });
+  vorher.forEach((block, i) => { ev('content_block_start', { index: i, content_block: block }); ev('content_block_stop', { index: i }); });
+  const n = vorher.length;
+  ev('content_block_start', { index: n, content_block: { type: 'text', text: '' } });
+  for (const teil of text.match(/[\s\S]{1,7}/g) ?? []) ev('content_block_delta', { index: n, delta: { type: 'text_delta', text: teil } });
+  ev('content_block_stop', { index: n });
   ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 5 } });
   ev('message_stop', {});
   res.end();
@@ -153,7 +158,7 @@ async function anthropic(req, res, url) {
   if (url.pathname.startsWith('/v1/models/')) return json(res, 200, { id: 'claude-fable-5-2', type: 'model', display_name: 'Fable', created_at: '2026-01-01T00:00:00Z' });
   const body = await lesen(req);
   z.kiAufrufe += 1;
-  z.anfragen.push({ effort: body.output_config?.effort ?? null, max_tokens: body.max_tokens });
+  z.anfragen.push({ effort: body.output_config?.effort ?? null, max_tokens: body.max_tokens, fallbacks: body.fallbacks ?? null, beta: req.headers['anthropic-beta'] ?? null });
   if (z.ki === '429') return json(res, 429, { type: 'error', error: { type: 'rate_limit_error', message: 'langsam' } });
   const prompt = String(body.messages?.[0]?.content ?? '');
   let text;
@@ -165,15 +170,19 @@ async function anthropic(req, res, url) {
   else if (prompt.includes('"themen"')) text = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Neue Lücke in VPN-Gateways', warum: 'Viele KMU nutzen sie.', quelle_titel: 'Hersteller', quelle_url: 'https://example.com/advisory' }] });
   else if (prompt.includes('"varianten"')) text = JSON.stringify(VARIANTEN);
   else text = 'Kürzer: Citrix migriert, Montag lief alles. Groß.';
-  if (body.stream) return sse(res, text);
-  json(res, 200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
+  // Mit Websuche liefert die gefälschte KI auch einen Suchtreffer, auf den sich die Themen stützen
+  const suche = (body.tools ?? []).some((t) => t.name === 'web_search')
+    ? [{ type: 'web_search_tool_result', tool_use_id: 'srvtoolu_1', content: [{ type: 'web_search_result', url: 'https://example.com/advisory', title: 'Hersteller', encrypted_content: 'x', page_age: null }] }]
+    : [];
+  if (body.stream) return sse(res, text, suche);
+  json(res, 200, { id: 'msg_1', type: 'message', role: 'assistant', model: 'claude-fable-5-2', content: [...suche, { type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } });
 }
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const p = url.pathname;
   if (p === '/__zustand' && req.method === 'POST') { zuruecksetzen(await lesen(req)); return json(res, 200, { ok: true }); }
-  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, anfragen: z.anfragen, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit });
+  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, anfragen: z.anfragen, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit, kontoGeloescht: z.kontoGeloescht });
   if (p.startsWith('/v1/')) return anthropic(req, res, url);
   if (p === '/auth/v1/user') return req.headers.authorization ? json(res, 200, USER) : json(res, 401, { message: 'kein Token' });
   if (p.startsWith('/auth/v1/')) return json(res, 200, {});

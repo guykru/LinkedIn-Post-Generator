@@ -356,7 +356,7 @@ test('Kalender: Entwurf einplanen, Outlook-Datei, als gepostet markieren, Ergebn
   await expect(karte.getByText('40 Reaktionen, 6 Kommentare')).toBeVisible();
 });
 
-test('Budget und Kosten: Verwalter setzt Budget und Tageslimit, sieht die Kosten; die KI denkt beim Post mittel, bei Hilfen wenig', async ({ page, context, request }) => {
+test('Budget und Kosten: Verwalter setzt Budget und Tageslimit, sieht die Kosten; die KI denkt beim Post mittel, bei Hilfen wenig, mit Ausweichmodell', async ({ page, context, request }) => {
   await zustand(request, mitSchluessel());
   await anmelden(context);
   await page.goto('/');
@@ -365,7 +365,9 @@ test('Budget und Kosten: Verwalter setzt Budget und Tageslimit, sieht die Kosten
   await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
   await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
   const stand = await (await request.get(`${FAKE}/__zustand`)).json();
-  expect(stand.anfragen).toEqual([{ effort: 'low', max_tokens: 16000 }, { effort: 'medium', max_tokens: 32000 }]);
+  // Jeder Aufruf mit Ausweichmodell, falls Claude Fable 5.2 ablehnt
+  const ausweich = { fallbacks: 'default', beta: 'server-side-fallback-2026-07-01' };
+  expect(stand.anfragen).toEqual([{ effort: 'low', max_tokens: 16000, ...ausweich }, { effort: 'medium', max_tokens: 32000, ...ausweich }]);
   expect(stand.kosten).toHaveLength(2);
   expect(stand.kosten.every((k: { usd: number }) => k.usd > 0)).toBe(true);
 
@@ -398,4 +400,26 @@ test('Budget aufgebraucht: niemand ruft die KI mehr, die Meldung sagt, wer es ä
   await expect(page.getByRole('alert').filter({ hasText: /Monatsbudget eurer Firma für die KI von 1 USD ist aufgebraucht\. Ab dem 1\. \S+ \d{4} geht es weiter, oder euer Verwalter erhöht/ })).toBeVisible();
   const stand = await (await request.get(`${FAKE}/__zustand`)).json();
   expect(stand.kiAufrufe).toBe(0);
+});
+
+test('Meine Daten: herunterladen liefert die eigenen Entwürfe, Konto löschen verlangt LÖSCHEN und meldet ab', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), rolle: 'mitglied', entwuerfe: [ENTWURF(1, 'Backup-Test')] });
+  await anmelden(context);
+  await page.goto('/einstellungen');
+  await aufklappen(page, 'Meine Daten und Konto');
+  const [datei] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name: 'Meine Daten herunterladen' }).click()]);
+  expect(datei.suggestedFilename()).toMatch(/^linkedin-post-generator-meine-daten-\d{4}-\d{2}-\d{2}\.json$/);
+  const inhalt = JSON.parse(await (await import('node:fs/promises')).readFile(await datei.path(), 'utf8'));
+  expect(inhalt.konto.email).toBe('guy@flexunite.example');
+  expect(inhalt.entwuerfe.map((e: { titel: string }) => e.titel)).toEqual(['Backup-Test']);
+
+  await page.getByRole('button', { name: 'Konto löschen' }).click();
+  await page.getByLabel('Zur Bestätigung LÖSCHEN eintippen').fill('ja');
+  await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(page.getByText('Schreib LÖSCHEN ins Feld')).toBeVisible();
+  expect((await (await request.get(`${FAKE}/__zustand`)).json()).kontoGeloescht).toBe(false);
+  await page.getByLabel('Zur Bestätigung LÖSCHEN eintippen').fill('LÖSCHEN');
+  await page.getByRole('button', { name: 'Konto endgültig löschen' }).click();
+  await expect(page.getByText('Dein Konto ist gelöscht.')).toBeVisible();
+  expect((await (await request.get(`${FAKE}/__zustand`)).json()).kontoGeloescht).toBe(true);
 });

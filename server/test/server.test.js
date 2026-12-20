@@ -102,6 +102,7 @@ test('Websuche wird nur auf Wunsch mitgegeben, Text vor der Suche fällt weg', (
   return mitServer({ client }, async (base) => {
     const { ende } = await frage(base, { prompt: 'Themen', webSearch: true });
     assert.equal(ende.text, '{"themen":[]}');
+    assert.deepEqual(ende.quellen, []);
     assert.equal(client.anfragen[0].tools[0].name, 'web_search');
   });
 });
@@ -174,6 +175,13 @@ test('Laufzeit: sample meldet den wachsenden Text und liefert das Ergebnis', asy
   assert.deepEqual(gesehen, ['Grü', 'Grüezi']);
   assert.equal(res.text, 'Grüezi');
   assert.equal((await sample.limits()).webSearch, true);
+});
+
+test('Laufzeit: die Adressen der Websuche kommen mit dem Ergebnis an', async () => {
+  const sample = await (await laufzeit([{ text: '{}', quellen: ['https://a.ch/1'] }])).use('sample');
+  assert.deepEqual([...(await sample('x', { webSearch: true })).quellen], ['https://a.ch/1']);
+  const ohne = await (await laufzeit([{ text: '{}' }])).use('sample');
+  assert.equal((await ohne('x')).quellen, undefined);
 });
 
 test('Laufzeit: Fehler vom Server kommen mit Meldung an, abgebrochene Antworten auch', async () => {

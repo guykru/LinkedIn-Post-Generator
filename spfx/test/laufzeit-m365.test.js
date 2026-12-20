@@ -146,3 +146,10 @@ test('ist der Schlüssel auf einem anderen Gerät verschlüsselt, sagt die App d
   assert.deepEqual(await rt.einstellungen.status(), { quelle: null, aenderbar: true, anderesGeraet: true });
   await assert.rejects((await rt.use('sample'))('x'), (e) => e.code === 'kein_schluessel' && /diesem Gerät/.test(e.message));
 });
+
+test('mit Websuche liefert sample auch die Adressen der Suchtreffer', async () => {
+  const { neuerClient } = fakeClient([{ stop_reason: 'end_turn', content: [
+    { type: 'server_tool_use' }, { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://a.ch/1' }] }, { type: 'text', text: '{}' }] }]);
+  const sample = await baueLaufzeit({ speicher: fakeSpeicher('sk-ant-123'), neuerClient }).use('sample');
+  assert.deepEqual(await sample('x', { webSearch: true }), { text: '{}', quellen: ['https://a.ch/1'] });
+});

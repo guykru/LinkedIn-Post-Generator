@@ -3,7 +3,7 @@
   "solution": {
     "name": "linkedin-post-generator",
     "id": "5feac3eb-8841-436d-b59c-bca752cbe87e",
-    "version": "1.3.1.0",
+    "version": "1.3.2.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "developer": {
@@ -29,7 +29,7 @@
         "title": "LinkedIn Post Generator",
         "description": "LinkedIn Post Generator als persönliche Teams-App.",
         "id": "5cf50b1e-156c-49fb-bdb2-f06f12fac99a",
-        "version": "1.3.1.0"
+        "version": "1.3.2.0"
       }
     ],
     "webApiPermissionRequests": [

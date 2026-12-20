@@ -1,5 +1,6 @@
 // Ein Auftrag an Claude mit Fortsetzungen und Websuche. Gemeinsam für den Server (Docker) und die SharePoint-App.
 import { MODELLE, STANDARD_MODELL } from './kosten.js';
+import { quellenAusAntwort } from './logic.js';
 
 export const MODEL = STANDARD_MODELL;
 const MAX_FORTSETZUNGEN = 5;
@@ -17,7 +18,8 @@ const eingabeVon = (u) => (u.input_tokens || 0) + (u.cache_creation_input_tokens
 
 // stream(params, { signal }) hat die Form von client.beta.messages.stream.
 // verbrauch ({ eingabe, ausgabe }) wird mit den Tokens gefüllt, auch bei einem Fehler oder Abbruch mittendrin.
-export async function frageClaude(stream, { prompt, webSearch, modelTier }, onDelta, signal, { modell = MODEL, verbrauch = { eingabe: 0, ausgabe: 0 } } = {}) {
+// quellen bekommt die Adressen, die die Websuche geliefert hat (zum Prüfen der Quellen-Links).
+export async function frageClaude(stream, { prompt, webSearch, modelTier }, onDelta, signal, { modell = MODEL, verbrauch = { eingabe: 0, ausgabe: 0 }, quellen = [] } = {}) {
   const params = {
     model: modell, max_tokens: 32000,
     output_config: { effort: EFFORT[modelTier] || 'medium' },
@@ -53,6 +55,7 @@ export async function frageClaude(stream, { prompt, webSearch, modelTier }, onDe
     }
     if (antwort.stop_reason === 'refusal') throw fehler('abgelehnt', 'Claude möchte dazu nichts schreiben. Formuliere die Stichworte anders.');
     if (antwort.stop_reason === 'max_tokens') throw fehler('zu_lang', 'Die Antwort wurde zu lang und ist unvollständig. Versuche es noch einmal.');
+    quellen.push(...quellenAusAntwort(alles));
     return antwortText(alles);
   }
   throw fehler('zu_lang', 'Die Suche hat zu lange gedauert. Versuche es noch einmal.');

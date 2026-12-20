@@ -9,13 +9,13 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 ## Was es kann
 
 - **Interview statt leerem Blatt:** zwei, drei Stichworte eingeben, drei Rückfragen beantworten, drei Varianten bekommen.
-- **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle. Das Suchgebiet lässt sich eingrenzen, zum Beispiel auf Sicherheit, Microsoft 365 oder einen eigenen Begriff wie «Backup». «Alles» sucht quer durch die Branche.
+- **Aktuelle Themen:** Claude sucht im Netz nach frischen Themen der Branche und schreibt dazu einen Entwurf mit Quelle. Gezeigt werden nur Themen, deren Link die Websuche wirklich geliefert hat, ein abgeschriebener oder erfundener Link fällt weg. Das Suchgebiet lässt sich eingrenzen, zum Beispiel auf Sicherheit, Microsoft 365 oder einen eigenen Begriff wie «Backup». «Alles» sucht quer durch die Branche.
 - **Bild zu jedem Post:** quadratisches Bild mit flexunite-Logo, flexunite-Farben und der Kernaussage als Schlagzeile.
 - **Hook-Check:** Die App benotet den ersten Satz von 1 bis 10 und schlägt drei stärkere Einstiege vor, jeden mit der Note, die der Post damit bekäme. Ein Klick ersetzt nur die erste Zeile und zeigt die neue Note.
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
 - **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
 - **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
-- **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, wenn doch etwas Vertrauliches im Text bleibt.
+- **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt bei jedem Post, wenn Mail-Adressen, IP-Adressen, interne Rechnernamen oder Ticketnummern im Text stehen, auch bei Posts aus Stichworten. Eigene Angaben der Firma wie die Kontaktadresse und öffentliche Kennungen wie CVE-Nummern gelten nicht als vertraulich.
 - **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer. Gezählt werden nur gepostete Folgen.
 - **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook. Ein eigenes Datum gilt ab heute und erst, wenn es fertig eingegeben ist.
 - **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort als ganzes Wort, gibt es die passende Direktnachricht dazu, mit dem Angebot des gewählten Posts. Die App liest und schreibt nichts auf LinkedIn.
@@ -27,11 +27,11 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
-- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel (verschlüsselt, nur auf dem eigenen Gerät lesbar), Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
+- **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel (verschlüsselt, je Gerät eine eigene Kopie, auf jedem Gerät einmal eingeben, danach gilt er auf allen), Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
 - **Kosten im Griff:** In jeder Version stehen die geschätzten KI-Kosten des Monats in US-Dollar unter «Einstellungen», mit einer Grenze, ab der die App nicht mehr schreibt: Monatslimit pro Rechner (Docker) oder Person (Teams), Monatsbudget pro Firma (Web-App).
 - **Schweizer Rechtschreibung:** nie ß, immer ss.
 - **Eigener Betrieb:** läuft in Claude oder mit Docker auf dem eigenen Rechner, dort mit wählbarer Gründlichkeit.
-- **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatsbudget in US-Dollar für die Firma, Monatslimit pro Person und einstellbares Tageslimit für Hilfsaufrufe, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
+- **Web-App für die Firma (gebaut, noch nicht gehostet):** dieselben Funktionen wie oben, dazu Anmeldung per E-Mail-Link, ein KI-Schlüssel pro Firma, den der Verwalter einmal hinterlegt, Monatsbudget in US-Dollar für die Firma, Monatslimit pro Person und einstellbares Tageslimit für Hilfsaufrufe, Entwürfe und Stilvorlage pro Person, Mitglieder einladen. Jede Person kann ihre Daten als Datei herunterladen und ihr Konto löschen. Lehnt Claude Fable 5.2 eine Anfrage ab, springt ein Ausweichmodell ein, wie in den anderen Versionen. Schreibvorgaben, Serien, Angebote und Bildvorlage gelten für die ganze Firma.
 
 ![Drei Varianten mit LinkedIn-Vorschau und Prüfliste](docs/images/varianten.png)
 
@@ -55,6 +55,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 20.12.2026 | Alle Befunde der vierten Prüfung behoben. **Teams-App:** Der Anthropic-Schlüssel gilt jetzt auf mehreren Geräten zugleich, jedes Gerät hat seine eigene verschlüsselte Kopie (Paket 1.3.2.0). **Alle Versionen:** Aktuelle Themen nur noch mit Links, die die Websuche wirklich geliefert hat; die Warnung vor Vertraulichem gilt für jeden Post, ohne Fehlalarm bei CVE-Nummern und eigenen Kontaktangaben. **Docker:** Die PIN-Seite zeigt beim ersten Öffnen keine Warnung mehr und sagt richtig, dass die Daten auf dem Server liegen. **Web-App:** Ausweichmodell, wenn Claude Fable 5.2 ablehnt, eigene Daten herunterladen und Konto löschen unter «Einstellungen», die Grenze von fünf Überarbeitungen lässt sich nicht mehr an der App vorbei zurücksetzen (Migration `0010_vierte_pruefung.sql`) |
 | 18.12.2026 | Teams-App: Der Anthropic-Schlüssel liegt jetzt verschlüsselt im OneDrive (AES-256-GCM). Entschlüsseln kann ihn nur Teams auf dem Gerät, auf dem er eingegeben wurde, auf einem neuen Gerät gibt man ihn einmal neu ein. Ein früher lesbar gespeicherter Schlüssel wird beim nächsten Öffnen verschlüsselt |
 | 18.12.2026 | Alle Befunde der zweiten unabhängigen Prüfung behoben. **Teams-App:** Kostenbremse wie mit Docker (Verbrauch, Modellwahl, Monatslimit mit Standard 20 US-Dollar), ehrlicher Hinweis, dass der Schlüssel unverschlüsselt im OneDrive liegt, lädt auch mehr als 200 Entwürfe und überspringt eine beschädigte Datei, nur noch in Teams statt auch auf SharePoint-Seiten. **Web-App:** Monatsbudget in US-Dollar pro Firma (Standard 50), geschätzte KI-Kosten pro Firma und Person, Tageslimit der Hilfsaufrufe einstellbar, Claude denkt bei Posts mittel und bei Hilfen wenig nach, gleichzeitige Änderungen an einem Entwurf gehen nicht mehr verloren, Entwürfe entfernter Mitglieder werden gelöscht, die Themenliste der Woche ist gegen Überschreiben geschützt. **Docker:** abgebrochene Aufrufe zählen mit der schon geschriebenen Antwort, PIN-Sperre zusätzlich für alle Geräte zusammen. **Überall:** Einstellungen in aufklappbaren Abschnitten, Schrift kommt mit der App statt von Google, Datum und Monat nach Schweizer Zeit, verbotene Wörter melden «Art» nicht mehr bei «Artikel» |
 | 18.12.2026 | In Teams füllt jetzt jede Seite die ganze Fläche |
@@ -90,8 +91,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und zweimal unabhängig geprüft (alle Befunde beider Prüfungen vom 18.12. behoben), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.1.0 mit Kostenbremse und verschlüsseltem Schlüssel), im Mandanten bereitgestellt, zuerst nur für Guy |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und viermal unabhängig geprüft (alle Befunde der Prüfungen vom 18.12. und die neuen der vierten Prüfung vom 20.12. behoben; die Befunde der Sicherheitsprüfung vom 19.12. bleiben bewusst offen), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.2.0 mit Kostenbremse und verschlüsseltem Schlüssel für mehrere Geräte), im Mandanten bereitgestellt und seit dem 19.12. für alle freigegeben |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
@@ -113,6 +114,8 @@ docker compose up -d --build --wait
   <img src="docs/images/kosten.png" alt="Modell und Kosten: Verbrauch im Monat, Modellwahl und Monatslimit" width="560">
 - **Gründlichkeit:** Unter «Einstellungen» lässt sich wählen, wie lange Claude nachdenkt, bevor es Posts schreibt oder überarbeitet: Hoch (Standard), Mittel oder Niedrig. Die Wahl gilt für alle Geräte, jeder im Netz kann sie ändern. Je ein gemessener Testpost mit Rückfragen kostete rund 55 US-Cent mit Hoch und 22 US-Cent mit Mittel.
 - **Zugriff:** Andere Geräte im Netz können die App erst nutzen, wenn auf dem Rechner selbst unter «Einstellungen» eine PIN aus 4 bis 12 Ziffern festgelegt ist. So kann niemand im Netz den Schlüssel auf deine Kosten verwenden. Die Geräte fragen dann nach der PIN, 30 Tage lang einmal pro Browser. Nach fünf falschen Versuchen ist für dieses eine Gerät 15 Minuten Pause, jede weitere Sperre dauert doppelt so lang. Zusätzlich gilt für alle Geräte zusammen: höchstens 30 Fehlversuche pro Stunde. Das schützt auch, wenn Docker Desktop alle Geräte mit derselben Adresse zeigt. Eine PIN mit 6 oder mehr Ziffern ist darum sicherer. Ist die PIN-Datei beschädigt, bleibt das Netz gesperrt, bis eine neue PIN gesetzt ist. Die PIN hält Neugierige fern, die Verbindung bleibt unverschlüsselt. Nicht ins Internet freigeben.
+
+  <img src="docs/images/pin.png" alt="PIN-Seite für andere Geräte im Netz: Feld für die PIN und Knopf Entsperren" width="560">
 - **Speicher:** Profil, Stilvorlage, Einstellungen und Entwürfe liegen in einer SQLite-Datenbank im Docker-Volume `daten` und überstehen Updates. Alle Geräte im Netz sehen und ändern dieselben Daten. Was vorher nur im Browser lag, übernimmt die App beim ersten Öffnen auf dem jeweiligen Gerät. `docker compose down -v` löscht das Volume samt Schlüssel, Profil und Entwürfen.
 
 ### Aktualisieren
@@ -151,7 +154,7 @@ Das Ergebnis des letzten Laufs steht in `aktualisierung.log`.
 
 ![Web-App: Meine Entwürfe mit Lernkurve und Ergebnissen](docs/images/web-entwuerfe.png)
 
-![Web-App: Einstellungen für Verwalter in aufklappbaren Abschnitten, mit Kosten des Monats, Budget, Schlüssel, Verbrauch und Einladungen](docs/images/web-einstellungen.png)
+![Web-App: Einstellungen für Verwalter in aufklappbaren Abschnitten, mit Kosten des Monats, Budget, Schlüssel, Verbrauch, Einladungen sowie Meine Daten und Konto](docs/images/web-einstellungen.png)
 
 <img src="docs/images/web-mobil.png" alt="Web-App auf dem Handy" width="300">
 

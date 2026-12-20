@@ -341,20 +341,41 @@ export function buildTopicsPrompt({ branche, heute, fokus }) {
   ].join('\n');
 }
 
-export function parseTopics(value) {
+// Adressen, die die Websuche wirklich geliefert hat: Suchtreffer und Zitate im Text. Nur https.
+export function quellenAusAntwort(content) {
+  const urls = [];
+  for (const b of Array.isArray(content) ? content : []) {
+    if (!b || typeof b !== 'object') continue;
+    if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) urls.push(r && r.url);
+    if (b.type === 'text' && Array.isArray(b.citations)) for (const c of b.citations) urls.push(c && c.url);
+  }
+  return [...new Set(urls.map(safeUrl).filter(Boolean))];
+}
+
+// Vergleichsform einer Adresse: ohne www., ohne Anker, ohne Schrägstrich am Ende
+function quellenSchluessel(u) {
+  const url = new URL(u);
+  return url.hostname.replace(/^www\./, '') + url.pathname.replace(/\/+$/, '') + url.search;
+}
+
+// quellen: Adressen aus der Websuche (quellenAusAntwort). Ist die Liste da, bleiben nur Themen, deren Link darin
+// vorkommt. So kann kein abgeschriebener oder erfundener Link wie eine belegte Quelle aussehen.
+export function parseTopics(value, quellen) {
   const list = value && Array.isArray(value.themen) ? value.themen : null;
   if (!list) throw new Error('Die Antwort enthielt keine Themen.');
+  const belegt = Array.isArray(quellen) ? new Set(quellen.map(quellenSchluessel)) : null;
   const themen = list
     .filter((t) => t && typeof t === 'object' && typeof t.titel === 'string' && t.titel.trim())
-    .slice(0, 6)
     .map((t) => ({
       rubrik: typeof t.rubrik === 'string' ? t.rubrik.trim() : '',
       titel: t.titel.trim(),
       warum: typeof t.warum === 'string' ? t.warum.trim() : '',
       quelle_titel: typeof t.quelle_titel === 'string' ? t.quelle_titel.trim() : '',
       quelle_url: safeUrl(t.quelle_url),
-    }));
-  if (!themen.length) throw new Error('Es wurden keine Themen gefunden.');
+    }))
+    .filter((t) => !belegt || (t.quelle_url && belegt.has(quellenSchluessel(t.quelle_url))))
+    .slice(0, 6);
+  if (!themen.length) throw new Error(belegt ? 'Claude hat keine Themen mit belegter Quelle gefunden. Versuche es noch einmal.' : 'Es wurden keine Themen gefunden.');
   return themen;
 }
 
@@ -573,6 +594,12 @@ const SPEICHER_HINWEIS = {
   browser: 'Profil und Entwürfe werden in diesem Browser gespeichert.',
 };
 export function speicherHinweis(ort) { return SPEICHER_HINWEIS[ort] || SPEICHER_HINWEIS.browser; }
+// Welcher Hinweis gilt: verbunden der Ort der Laufzeit. Hinter der PIN ist noch nichts geladen, die Daten liegen
+// aber trotzdem dort und nicht im Browser.
+export function speicherOrt({ remote, ort, gesperrt }) {
+  if (remote) return ort || 'claude';
+  return gesperrt && ort ? ort : 'browser';
+}
 
 // Meldung, wenn die Ablage (Server oder OneDrive) nicht mitmacht. Fehlt die Freigabe, zählt deren eigene Erklärung.
 export function ablageFehler(ort, fehler, rest) {
@@ -642,21 +669,39 @@ export function findeKiMuster(text) {
   return funde;
 }
 
-// ---------- Vertrauliches in Posts aus Tickets ----------
+// ---------- Vertrauliches in Posts ----------
+// Geprüft wird jeder Post, nicht nur solche aus Tickets: Solche Angaben können auch in Stichworten oder Antworten stehen.
 const VERTRAULICH = [
   ['Mail-Adresse', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
   ['IP-Adresse', /\b\d{1,3}(?:\.\d{1,3}){3}\b/g],
   ['Interner Rechnername', /\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|intern|internal|corp)\b/gi],
-  ['Ticketnummer', /\b(?:[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
+  // Öffentliche Kennungen wie CVE-2026-1234 oder ISO-27001 sind keine Tickets
+  ['Ticketnummer', /\b(?:(?!(?:CVE|ISO|DIN|EN|IEC)-)[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
 ];
-export function findeVertrauliches(text) {
+// erlaubt: Text mit Angaben, die die Firma selbst hinterlegt hat (Kontakt, Schlusszeile, Angebote). Was darin steht,
+// gilt nicht als vertraulich.
+export function findeVertrauliches(text, erlaubt = '') {
   let t = String(text ?? '');
+  const frei = String(erlaubt ?? '');
   const funde = [];
   for (const [grund, muster] of VERTRAULICH) {
-    for (const m of t.matchAll(muster)) funde.push({ grund, stelle: m[0] });
+    for (const m of t.matchAll(muster)) if (!frei.includes(m[0])) funde.push({ grund, stelle: m[0] });
     t = t.replace(muster, ' ');
   }
   return funde;
+}
+// Hinweis unter dem Post, je nachdem ob er aus einer Notiz entstand
+export function vertraulichHinweis(funde, ausNotiz) {
+  if (!funde.length) return '';
+  const liste = funde.map((x) => x.grund + ' «' + x.stelle + '»').join(', ');
+  return ausNotiz
+    ? 'Aus der Notiz ist etwas Vertrauliches im Text geblieben: ' + liste + '. Bitte entfernen, bevor du postest.'
+    : 'Im Text steht etwas, das vertraulich sein könnte: ' + liste + '. Prüfe es, bevor du postest.';
+}
+// Was die Firma selbst hinterlegt hat und darum im Post stehen darf
+export function firmenAngaben(e) {
+  const x = e || {};
+  return [x.kontaktAdresse, x.signatur, x.angebote, x.hashtagsFest].filter((v) => typeof v === 'string').join('\n');
 }
 
 // ---------- Redaktionskalender ----------

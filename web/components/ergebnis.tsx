@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  BILDZEILE_MAX, baueBilderPdf, bessereVorschlaege, bildzeileOderErsterSatz, findeKiMuster, findeVerbotene, findeVertrauliches,
+  BILDZEILE_MAX, baueBilderPdf, bessereVorschlaege, bildzeileOderErsterSatz, findeKiMuster, findeVerbotene, findeVertrauliches, firmenAngaben, vertraulichHinweis,
   hookVon, kontaktStichwort, linkedinUrl, ohneEszett, safeUrl, type Einstellungen, type Folie, type Hook, type Variante,
 } from '@/lib/post-logic';
 import { FOLIE, zeichneBild, zeichneFolie, type Serie } from '@/lib/bild/zeichnen';
@@ -116,7 +116,8 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
   const quelleUrl = safeUrl(entwurf.quelle?.url);
   const muster = findeKiMuster(v.text);
   const gesperrt = findeVerbotene(v.text, vorgaben.verboten);
-  const vertraulich = entwurf.ausNotiz ? findeVertrauliches(v.text) : [];
+  // Bei jedem Post, nicht nur aus Notizen. Was die Firma selbst hinterlegt hat, gilt nicht als vertraulich.
+  const vertraulich = vertraulichHinweis(findeVertrauliches(v.text, firmenAngaben(vorgaben)), !!entwurf.ausNotiz);
   const setzeVariante = (neu: Partial<Variante>) => setVarianten((alt) => alt.map((x, i) => (i === nr ? { ...x, ...neu } : x)));
 
   useEffect(() => {
@@ -247,7 +248,7 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
             {entwurf.pruefen.length
               ? <ul>{entwurf.pruefen.map((p, i) => <li key={i}>{p}</li>)}</ul>
               : <p className="small">Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.</p>}
-            {vertraulich.length > 0 && <p className="notice" role="alert">Aus der Notiz ist etwas Vertrauliches im Text geblieben: {vertraulich.map((x) => `${x.grund} «${x.stelle}»`).join(', ')}. Bitte entfernen, bevor du postest.</p>}
+            {vertraulich && <p className="notice" role="alert">{vertraulich}</p>}
             {gesperrt.length > 0 && <p className="notice">Im Text stehen Wörter, die ihr nicht verwenden wollt: {gesperrt.join(', ')}.</p>}
             {quelleUrl && <p className="small">Quelle: <a href={quelleUrl} target="_blank" rel="noopener noreferrer">{entwurf.quelle?.titel || quelleUrl}</a></p>}
           </div>

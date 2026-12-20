@@ -1,4 +1,4 @@
-// Verschlüsselt den Anthropic-Schlüssel, bevor er im OneDrive landet. Der Geräteschlüssel (AES-GCM, 256 Bit) entsteht
+// Verschlüsselt den Anthropic-Schlüssel, bevor er im OneDrive landet. Jedes Gerät legt dort seine eigene Kopie ab. Der Geräteschlüssel (AES-GCM, 256 Bit) entsteht
 // im Browser von Teams, lässt sich nicht auslesen und bleibt auf diesem Gerät (IndexedDB). Die Datei im OneDrive
 // allein nützt darum niemandem: keinem Admin, keinem synchronisierten Gerät, keiner Kopie.
 const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
@@ -10,6 +10,12 @@ export async function verschluessle(geraeteschluessel, text) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const daten = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, geraeteschluessel, new TextEncoder().encode(text));
   return { v: 1, iv: b64(iv), daten: b64(daten) };
+}
+
+// Fingerabdruck (SHA-256) des Anthropic-Schlüssels. Daran erkennt ein Gerät, ob die Kopien der anderen Geräte
+// denselben Schlüssel enthalten, ohne sie lesen zu können. Aus dem Fingerabdruck lässt sich der Schlüssel nicht gewinnen.
+export async function fingerabdruck(text) {
+  return b64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
 }
 
 // null, wenn die Datei von einem anderen Gerät stammt oder verändert wurde

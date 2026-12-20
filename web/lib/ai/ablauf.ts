@@ -95,10 +95,10 @@ async function kostenBuchen(u: Umfeld, firmaId: string, v: Verbrauch): Promise<v
 type Ruf = { ok: true; text: string } | { ok: false; antwort: Antwort; verbraucht: boolean };
 
 /** Ruft die KI und bucht danach die Kosten, auch wenn der Aufruf scheitert: Auch dann hat er schon gekostet. */
-async function kiText(u: Umfeld, b: Vorbereitet, prompt: string, art: { stufe: Stufe; maxTokens: number }, websuche = false): Promise<Ruf> {
+async function kiText(u: Umfeld, b: Vorbereitet, prompt: string, art: { stufe: Stufe; maxTokens: number }, quellen?: string[]): Promise<Ruf> {
   const verbrauch = leererVerbrauch();
   try {
-    return { ok: true, text: await b.ki.text({ prompt, ...art, ...(websuche ? { websuche } : {}), verbrauch }) };
+    return { ok: true, text: await b.ki.text({ prompt, ...art, ...(quellen ? { websuche: true, quellen } : {}), verbrauch }) };
   } catch (e) {
     return { ok: false, antwort: kiFehler(e, b.rolle), verbraucht: hatVerbraucht(verbrauch) };
   } finally {
@@ -232,7 +232,7 @@ function themenSignatur(secret: string, firmaId: string, branche: string, woche:
 }
 /**
  * Schloss für die Themenliste der Firma. Nur der Server kann es aus seinem Geheimnis ableiten, die Datenbank kennt
- * nur den Hash. Ohne Schloss kann niemand die gespeicherte Liste ersetzen.
+ * nur den Hash. Ohne Schloss kann niemand die gespeicherte Liste ersetzen und keine gezählte Überarbeitung zurückgeben.
  */
 function themenSchloss(secret: string, firmaId: string): string {
   return createHmac('sha256', secret).update(JSON.stringify(['themen-schloss', firmaId])).digest('base64url');
@@ -259,11 +259,13 @@ export async function themen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   }
   const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  const r = await kiText(u, b, buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), HILFSAUFRUF, true);
+  // Nur Themen, deren Link die Websuche wirklich geliefert hat
+  const quellen: string[] = [];
+  const r = await kiText(u, b, buildTopicsPrompt({ branche, heute: u.heute.toISOString().slice(0, 10), fokus }), HILFSAUFRUF, quellen);
   if (!r.ok) return r.antwort;
   let liste: Thema[];
   try {
-    liste = ohneEszett(parseTopics(extractJson(r.text)));
+    liste = ohneEszett(parseTopics(extractJson(r.text), quellen));
   } catch {
     return UNLESBAR();
   }
@@ -307,7 +309,10 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
   if (!(await u.daten.ueberarbeitungZaehlen(entwurf.id))) {
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
-  const freigeben = () => u.daten.ueberarbeitungZuruecknehmen(entwurf.id);
+  // Nur der Server kennt das Schloss der Firma, darum kann niemand die Grenze an der App vorbei zurücksetzen
+  const freigeben = async () => {
+    try { await u.daten.ueberarbeitungZuruecknehmen(entwurf.id, themenSchloss(u.secret, b.firmaId)); } catch { /* bleibt gezählt */ }
+  };
   const firmaId = b.firmaId;
   const verbrauch = leererVerbrauch();
   const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), ...HILFSAUFRUF, verbrauch })[Symbol.asyncIterator]();

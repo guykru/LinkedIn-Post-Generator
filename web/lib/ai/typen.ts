@@ -54,7 +54,8 @@ export interface Daten {
   /** Zählt einen Hilfsaufruf gegen das Tageslimit der Person. */
   hilfeBuchen(firmaId: string): Promise<{ erlaubt: boolean; limit: number }>;
   /** Gibt eine gezählte Überarbeitung wieder frei, wenn kein neuer Text gespeichert wurde. */
-  ueberarbeitungZuruecknehmen(id: string): Promise<void>;
+  /** schloss: Nachweis des Servers, ohne ihn nimmt die Datenbank nichts zurück */
+  ueberarbeitungZuruecknehmen(id: string, schloss: string): Promise<void>;
   schluesselSetzen(chiffre: string, endung: string, themenSchloss: string): Promise<void>;
   schluesselEntfernen(): Promise<void>;
   limitSetzen(limit: number): Promise<void>;
@@ -69,7 +70,8 @@ export type Stufe = 'low' | 'medium';
  * Auch dann hat er bei Anthropic schon gekostet.
  */
 export interface Ki {
-  text(a: { prompt: string; maxTokens: number; stufe: Stufe; websuche?: boolean; verbrauch: Verbrauch }): Promise<string>;
+  /** quellen bekommt bei der Websuche die Adressen der Suchtreffer. */
+  text(a: { prompt: string; maxTokens: number; stufe: Stufe; websuche?: boolean; verbrauch: Verbrauch; quellen?: string[] }): Promise<string>;
   strom(a: { prompt: string; maxTokens: number; stufe: Stufe; verbrauch: Verbrauch }): AsyncIterable<string>;
   /** Kleinster Aufruf, der zeigt, ob der Schlüssel gilt. Wirft sonst. */
   pruefen(): Promise<void>;

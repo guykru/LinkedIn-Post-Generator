@@ -62,7 +62,8 @@ function fail(e) {
   const code = e && e.code;
   if (code === 'not_granted') return 'Claude ist für diese Seite nicht freigegeben. Erlaube den Zugriff, wenn die Seite danach fragt, und versuche es noch einmal.';
   if (code === 'rate_limited') return 'Dein Claude-Limit ist gerade erreicht. Versuche es in ein paar Minuten noch einmal.';
-  if (code === 'pin_noetig') { state.gesperrt = true; return 'Diese App ist mit einer PIN geschützt. Lade die Seite neu und gib die PIN ein.'; }
+  // Die PIN-Seite erklärt selbst, was zu tun ist. Eine Warnung gibt es erst nach einem falschen Versuch.
+  if (code === 'pin_noetig') { state.gesperrt = true; return null; }
   if (code === 'pin_fehlt') { state.gesperrt = true; return e.message; }
   if (code === 'no_claude') return 'Claude ist in dieser Ansicht nicht erreichbar. Öffne die Seite direkt in Claude, während du angemeldet bist.';
   return (e && e.message) || 'Das hat nicht geklappt. Versuche es noch einmal.';
@@ -79,10 +80,12 @@ async function needSample() {
   if (!s) throw Object.assign(new Error('Claude nicht erreichbar'), { code: 'no_claude' });
   return s;
 }
-async function askJson(prompt, extra) {
+async function askRoh(prompt, extra) {
   const s = await needSample();
-  const res = await s(prompt, Object.assign({ model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false }, extra || {}));
-  return L.ohneEszett(L.extractJson(res.text));
+  return s(prompt, Object.assign({ model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false }, extra || {}));
+}
+async function askJson(prompt, extra) {
+  return L.ohneEszett(L.extractJson((await askRoh(prompt, extra)).text));
 }
 async function run(label, fn) {
   if (busy) return;
@@ -315,8 +318,9 @@ function findTopics() {
     const s = await needSample();
     let canSearch = false;
     try { canSearch = !!(await s.limits()).webSearch; } catch { canSearch = false; }
-    const value = await askJson(L.buildTopicsPrompt({ branche: state.f.branche, heute: today(), fokus }), canSearch ? { webSearch: true, modelTier: 'default' } : { modelTier: 'default' });
-    state.themen = L.parseTopics(value);
+    const res = await askRoh(L.buildTopicsPrompt({ branche: state.f.branche, heute: today(), fokus }), canSearch ? { webSearch: true, modelTier: 'default' } : { modelTier: 'default' });
+    // Liefert die Laufzeit die Adressen der Suchtreffer mit, bleiben nur Themen mit belegtem Link
+    state.themen = L.parseTopics(L.ohneEszett(L.extractJson(res.text)), canSearch && Array.isArray(res.quellen) ? res.quellen : undefined);
     state.themenStand = today(); state.themenOhneSuche = !canSearch; state.themenFokus = fokus;
     local.set('themen', { themen: state.themen, stand: state.themenStand, ohneSuche: state.themenOhneSuche, fokus });
   });
@@ -659,7 +663,7 @@ function viewResult() {
   if (typeof v.bildzeile !== 'string') v.bildzeile = L.bildzeileOderErsterSatz(v);
   const gesperrt = L.findeVerbotene(v.text, state.e.verboten);
   const muster = L.findeKiMuster(v.text);
-  const vertraulich = r.ausNotiz ? L.findeVertrauliches(v.text) : [];
+  const vertraulich = L.vertraulichHinweis(L.findeVertrauliches(v.text, L.firmenAngaben(state.e)), r.ausNotiz);
   return h('div', { class: 'col' }, r.ausThema || r.ausNotiz ? null : steps(),
     h('div', null, h('h1', null, 'Dein Post in drei Varianten'), h('p', { class: 'lead' }, 'Jede Variante beginnt anders. Der erste Satz entscheidet, ob jemand weiterliest.')),
     h('div', { class: 'chips', role: 'group', 'aria-label': 'Variante' }, r.varianten.map((x, i) =>
@@ -687,7 +691,7 @@ function viewResult() {
         statusBlock(),
         h('div', { class: 'card check' }, h('h2', null, 'Bitte vor dem Posten prüfen'),
           r.pruefen.length ? h('ul', null, r.pruefen.map((p) => h('li', null, p))) : h('p', { class: 'small' }, 'Claude hat nichts Auffälliges gefunden. Lies trotzdem einmal gegen.'),
-          vertraulich.length ? h('p', { class: 'notice', role: 'alert' }, 'Aus der Notiz ist etwas Vertrauliches im Text geblieben: ' + vertraulich.map((x) => x.grund + ' «' + x.stelle + '»').join(', ') + '. Bitte entfernen, bevor du postest.') : null,
+          vertraulich ? h('p', { class: 'notice', role: 'alert' }, vertraulich) : null,
           gesperrt.length ? h('p', { class: 'notice' }, 'Im Text stehen Wörter, die ihr nicht verwenden wollt: ' + gesperrt.join(', ') + '.') : null,
           r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
         r.angebot ? h('div', { class: 'card' }, h('h2', null, 'Wenn sich jemand meldet'),
@@ -1109,7 +1113,7 @@ function viewEinstellungen() {
         h('div', { class: 'field' }, h('label', { for: 'schluessel' }, s.quelle ? 'Neuen Schlüssel eingeben' : 'Schlüssel eingeben'),
           h('input', { type: 'password', id: 'schluessel', autocomplete: 'off', spellcheck: 'false', placeholder: 'sk-ant-…', disabled: !!busy, onkeydown: (e) => { if (e.key === 'Enter') saveSchluessel(); } })),
         h('p', { class: 'dim' }, 'Den Schlüssel legst du in der ', h('a', { href: 'https://platform.claude.com', target: '_blank', rel: 'noopener noreferrer' }, 'Anthropic Console'), ORT === 'onedrive' ? ' an. Die Kosten laufen über dein Anthropic-Konto.' : ' an. Er wird auf diesem Rechner gespeichert und danach nirgends mehr angezeigt.'),
-        ORT === 'onedrive' ? h('p', { class: 'dim' }, 'Der Schlüssel liegt verschlüsselt in deinem OneDrive. Entschlüsseln kann ihn nur Teams auf diesem Gerät, auf einem neuen Gerät gibst du ihn einmal neu ein. Lege für diese App trotzdem einen eigenen Schlüssel an und setze in der Anthropic Console eine tiefe Ausgabengrenze.') : null,
+        ORT === 'onedrive' ? h('p', { class: 'dim' }, 'Der Schlüssel liegt verschlüsselt in deinem OneDrive. Entschlüsseln kann ihn nur Teams auf dem Gerät, auf dem du ihn eingegeben hast. Auf jedem weiteren Gerät gibst du ihn einmal neu ein, danach gilt er auf allen. Lege für diese App trotzdem einen eigenen Schlüssel an und setze in der Anthropic Console eine tiefe Ausgabengrenze.') : null,
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: saveSchluessel }, 'Prüfen und speichern'),
           s.quelle === 'app' ? h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: deleteSchluessel }, 'Schlüssel entfernen') : null),
@@ -1126,7 +1130,7 @@ function viewEinstellungen() {
 }
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
-  $storage.textContent = L.speicherHinweis(store.remote ? ORT || 'claude' : 'browser');
+  $storage.textContent = L.speicherHinweis(L.speicherOrt({ remote: store.remote, ort: ORT, gesperrt: state.gesperrt }));
   const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
   redrawBild(); redrawFolien(); zeichneMuster();

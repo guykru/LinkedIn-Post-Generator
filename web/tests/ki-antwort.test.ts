@@ -42,3 +42,13 @@ test('pruefeEnde: ein Strom, der bei der Obergrenze endet, gilt als unvollständ
   expect(() => pruefeEnde('max_tokens')).toThrow(KiAbbruch);
   expect(() => pruefeEnde('end_turn')).not.toThrow();
 });
+
+test('die Adressen der Suchtreffer aller Runden landen in quellen', async () => {
+  const f = folge(
+    { content: [{ type: 'server_tool_use' }, { type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://a.ch/1' }] } as never], stop_reason: 'pause_turn' },
+    { content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: 'https://b.ch/2' }] } as never, { type: 'text', text: '{}' }], stop_reason: 'end_turn' },
+  );
+  const quellen: string[] = [];
+  expect(await mitFortsetzung(f.rufe, 'Suche', quellen)).toBe('{}');
+  expect(quellen).toEqual(['https://a.ch/1', 'https://b.ch/2']);
+});

@@ -88,6 +88,20 @@ export async function firmaVerlassen(): Promise<Meldung> {
 }
 
 /** Schreibvorgaben der Firma. Nur Verwalter. Jeder Wert wird geprüft, Unbekanntes fällt weg. */
+/** Löscht das eigene Konto samt Entwürfen. Wer allein in der Firma ist, löscht die Firma mit. */
+export async function kontoLoeschen(_vorher: Meldung, daten: FormData): Promise<Meldung> {
+  if (String(daten.get('bestaetigung') ?? '').trim().toUpperCase() !== 'LÖSCHEN') return { fehler: 'Schreib LÖSCHEN ins Feld, wenn du dein Konto wirklich löschen willst.' };
+  const db = await supabaseAufServer();
+  const { error } = await db.rpc('konto_loeschen');
+  if (error) {
+    return { fehler: /letzte Verwalter/.test(error.message)
+      ? 'Du bist der letzte Verwalter eurer Firma. Mach zuerst eine andere Person zum Verwalter, dann kannst du dein Konto löschen.'
+      : 'Das hat nicht geklappt. Versuche es noch einmal.' };
+  }
+  await db.auth.signOut();
+  redirect('/anmelden?geloescht=1');
+}
+
 export async function einstellungenSpeichern(werte: Record<string, unknown>): Promise<Meldung> {
   const m = await getMitgliedschaft();
   if (!m || m.rolle !== 'verwalter') return { fehler: 'Das dürfen nur Verwalter.' };

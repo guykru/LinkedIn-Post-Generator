@@ -2,7 +2,7 @@
 import { useActionState, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ruf, type ApiFehler } from '@/lib/api';
-import { einladen, firmaVerlassen, type Meldung } from '@/app/(app)/aktionen';
+import { einladen, firmaVerlassen, kontoLoeschen, type Meldung } from '@/app/(app)/aktionen';
 import { Status } from './status';
 
 export function Schluessel({ endung }: { endung: string | null }) {
@@ -150,6 +150,34 @@ export function Verlassen() {
         </form>
       ) : (
         <div className="row"><button type="button" className="btn small" onClick={() => setSicher(true)}>Firma verlassen</button></div>
+      )}
+    </>
+  );
+}
+
+/** Eigene Daten herunterladen und das Konto löschen */
+export function MeineDaten({ allein }: { allein: boolean }) {
+  const [stand, aktion, laeuft] = useActionState<Meldung, FormData>(kontoLoeschen, { fehler: null });
+  const [sicher, setSicher] = useState(false);
+  return (
+    <>
+      <p className="small">Lade alle deine Entwürfe und Angaben als Datei herunter, zum Aufbewahren oder Mitnehmen.</p>
+      <div className="row"><a className="btn small" href="/api/meine-daten" download>Meine Daten herunterladen</a></div>
+      <p className="small">Konto löschen entfernt dein Konto, deine Entwürfe und deinen Verbrauch endgültig.{allein ? ' Du bist allein in eurer Firma, darum wird auch die Firma mit Schlüssel und Einstellungen gelöscht.' : ' Die geschätzten Kosten bleiben eurer Firma erhalten.'}</p>
+      {stand.fehler && <p className="fehler" role="alert">{stand.fehler}</p>}
+      {sicher ? (
+        <form action={aktion} className="col" style={{ gap: 8 }}>
+          <div className="field">
+            <label htmlFor="bestaetigung">Zur Bestätigung LÖSCHEN eintippen</label>
+            <input id="bestaetigung" name="bestaetigung" autoComplete="off" />
+          </div>
+          <div className="row">
+            <button className="btn small" disabled={laeuft}>Konto endgültig löschen</button>
+            <button type="button" className="btn small" onClick={() => setSicher(false)}>Abbrechen</button>
+          </div>
+        </form>
+      ) : (
+        <div className="row"><button type="button" className="btn small" onClick={() => setSicher(true)}>Konto löschen</button></div>
       )}
     </>
   );

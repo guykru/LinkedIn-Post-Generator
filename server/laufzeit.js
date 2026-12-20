@@ -20,7 +20,7 @@
           const o = JSON.parse(zeile);
           if (o.error) throw fehler(o.error.code, o.error.message);
           if (o.delta) { text += o.delta; if (onText) onText({ text }); }
-          if (typeof o.text === 'string') return { text: o.text };
+          if (typeof o.text === 'string') return Array.isArray(o.quellen) ? { text: o.text, quellen: o.quellen } : { text: o.text };
         }
         if (done) break;
       }

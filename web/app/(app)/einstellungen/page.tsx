@@ -1,6 +1,6 @@
 import { getMitgliedschaft, supabaseAufServer } from '@/lib/supabase/server';
 import { ladeFirmaKosten, ladeStand, usd } from '@/lib/stand';
-import { Einladen, Kostenrahmen, Limit, Schluessel, Verlassen } from '@/components/einstellungen';
+import { Einladen, Kostenrahmen, Limit, MeineDaten, Schluessel, Verlassen } from '@/components/einstellungen';
 import { einladungLoeschen } from '../aktionen';
 import { Schreibvorgaben } from '@/components/schreibvorgaben';
 import { Abschnitt } from '@/components/abschnitt';
@@ -19,6 +19,8 @@ export default async function Einstellungen() {
   const kosten = verwalter ? await ladeFirmaKosten() : null;
   const vorgaben = normEinstellungen((await db.from('firmenprofile').select('einstellungen').eq('firma_id', m.firmaId).maybeSingle()).data?.einstellungen);
   const einladungen = verwalter ? ((await db.from('einladungen').select('id, email, rolle').is('eingeloest', null)).data ?? []) as { id: string; email: string; rolle: string }[] : [];
+  // Allein in der Firma: Mit dem Konto geht auch die Firma
+  const allein = ((await db.from('mitglieder').select('user_id', { count: 'exact', head: true }).eq('firma_id', m.firmaId)).count ?? 1) <= 1;
   const anteil = kosten ? Math.min(100, Math.round((kosten.kostenUsd / Math.max(1, kosten.budgetUsd)) * 100)) : 0;
 
   return (
@@ -85,6 +87,9 @@ export default async function Einstellungen() {
       )}
       <Abschnitt titel="Firma verlassen">
         <Verlassen />
+      </Abschnitt>
+      <Abschnitt titel="Meine Daten und Konto">
+        <MeineDaten allein={allein} />
       </Abschnitt>
       <p className="stand">Stand {appStand}</p>
     </div>

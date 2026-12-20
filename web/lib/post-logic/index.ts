@@ -70,7 +70,9 @@ export const THEMENGEBIETE: string[] = L.THEMENGEBIETE;
 export const FOKUS_MAX: number = L.FOKUS_MAX;
 export const normFokus = L.normFokus as (text: unknown) => string;
 export const buildTopicsPrompt = L.buildTopicsPrompt as (a: { branche: string; heute: string; fokus?: string }) => string;
-export const parseTopics = L.parseTopics as (value: unknown) => Thema[];
+/** quellen: Adressen aus der Websuche. Ist die Liste da, bleiben nur Themen mit einem Link daraus. */
+export const parseTopics = L.parseTopics as (value: unknown, quellen?: string[]) => Thema[];
+export const quellenAusAntwort = L.quellenAusAntwort as (content: unknown) => string[];
 export const buildRefinePrompt = L.buildRefinePrompt as (a: { text: string; wunsch: string; profil?: Profil | null; einstellungen?: E }) => string;
 
 export const hookVon = L.hookVon as (text: unknown) => string;
@@ -92,7 +94,10 @@ export const wrapText = L.wrapText as (text: unknown, maxWidth: number, measure:
 export const schriftfarbeAuf = L.schriftfarbeAuf as (hex: string) => string;
 
 export const findeKiMuster = L.findeKiMuster as (text: unknown) => Fund[];
-export const findeVertrauliches = L.findeVertrauliches as (text: unknown) => Fund[];
+/** erlaubt: Angaben der Firma (firmenAngaben), die im Post stehen dürfen */
+export const findeVertrauliches = L.findeVertrauliches as (text: unknown, erlaubt?: string) => Fund[];
+export const vertraulichHinweis = L.vertraulichHinweis as (funde: Fund[], ausNotiz: boolean) => string;
+export const firmenAngaben = L.firmenAngaben as (e: Partial<Einstellungen> | null | undefined) => string;
 
 export const istGuterTag = L.istGuterTag as (datum: string) => boolean;
 export const naechsteTermine = L.naechsteTermine as (heute: string, belegt: string[], anzahl: number) => string[];
