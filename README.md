@@ -20,6 +20,13 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook. Ein eigenes Datum gilt ab heute und erst, wenn es fertig eingegeben ist.
 - **Kommentar-Helfer:** Kommentar hineinkopieren, drei Antworten zur Auswahl bekommen. Enthält der Kommentar euer Stichwort als ganzes Wort, gibt es die passende Direktnachricht dazu, mit dem Angebot des gewählten Posts. Die App liest und schreibt nichts auf LinkedIn.
 - **Lernkurve:** Reaktionen und Kommentare zu geposteten Entwürfen eintragen. Neue Posts orientieren sich an den stärksten.
+- **Ideen-Box:** Einfälle aus dem Alltag sofort festhalten, mit einem Klick wird daraus ein Post. Verwendete Ideen wandern nach unten.
+- **Einsprechen statt tippen:** Stichworte und Notizen per Mikrofon diktieren, in Edge und Chrome (auch in Teams). Wo der Browser es nicht kann, sagt die App das.
+- **Kollegen-Boost:** Nach dem Posten den Link eintragen, die App schlägt vier Ideen für Kommentare vor, mit Lücken in eckigen Klammern für die eigene Erfahrung. Ein Knopf teilt Link und Ideen in Teams. Die App erfindet keine Erlebnisse.
+- **Zahlen von LinkedIn einlesen:** Den Export aus LinkedIn (Excel oder CSV) hochladen. Die App ordnet die Zahlen über den Link oder den Tag den Entwürfen zu und lernt daraus, statt dass man sie abtippt.
+- **Themen-Mix:** Jeder Post gehört zu einer Themensäule (Fachwissen, Hinter den Kulissen, Persönlich, Angebot). Der Kalender zeigt die Mischung und warnt, wenn zu viel Werbung hintereinander kommt.
+- **Eigenes Foto im Bild:** Ein Foto vom Team oder Serverraum als Hintergrund, mit flexunite-Rahmen, Logo und Schlagzeile darüber.
+- **Wochenstart-Autopilot:** Eingeschaltet schreibt die App beim ersten Öffnen der Woche zwei Entwürfe, zuerst aus der Ideen-Box, sonst aus aktuellen Themen, und plant sie ein. Dazu eine Montags-Erinnerung für Outlook. Nichts wird ohne Durchlesen veröffentlicht.
 - **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags (feste Firmen-Hashtags kommen zuerst und zählen mit), feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
 - **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
 - **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
@@ -51,10 +58,21 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 ![Kommentar-Helfer mit drei Antworten und Direktnachricht](docs/images/kommentare.png)
 
+![Ideen-Box mit offenen und verwendeten Ideen](docs/images/ideen.png)
+
+<img src="docs/images/boost.png" alt="Kollegen-Boost: Link zum Post, vier Ideen für Kommentare, In Teams teilen" width="380">
+
+![Bild zum Post mit eigenem Foto als Hintergrund](docs/images/foto.png)
+
+![Meine Entwürfe: Zahlen aus dem LinkedIn-Export eingelesen](docs/images/zahlen.png)
+
+<img src="docs/images/wochenstart.png" alt="Wochenstart: zwei Entwürfe liegen bereit und sind eingeplant" width="560">
+
 ## Neuigkeiten
 
 | Datum | Was ist neu |
 | --- | --- |
+| 23.12.2026 | Sieben neue Funktionen in allen Versionen: **Ideen-Box** für Einfälle zwischendurch, **Einsprechen** von Stichworten und Notizen, **Kollegen-Boost** mit Kommentar-Ideen und Teilen in Teams, **Zahlen aus dem LinkedIn-Export** einlesen (Excel oder CSV), **Themen-Mix** mit Themensäulen im Kalender, **eigenes Foto** als Hintergrund des Bilds, **Wochenstart-Autopilot** mit zwei eingeplanten Entwürfen und Montags-Erinnerung. Teams-Paket 1.4.0.0, Web-App mit Migration `0011_ideen_und_wochenstart.sql` |
 | 20.12.2026 | Alle Befunde der vierten Prüfung behoben. **Teams-App:** Der Anthropic-Schlüssel gilt jetzt auf mehreren Geräten zugleich, jedes Gerät hat seine eigene verschlüsselte Kopie (Paket 1.3.2.0). **Alle Versionen:** Aktuelle Themen nur noch mit Links, die die Websuche wirklich geliefert hat; die Warnung vor Vertraulichem gilt für jeden Post, ohne Fehlalarm bei CVE-Nummern und eigenen Kontaktangaben. **Docker:** Die PIN-Seite zeigt beim ersten Öffnen keine Warnung mehr und sagt richtig, dass die Daten auf dem Server liegen. **Web-App:** Ausweichmodell, wenn Claude Fable 5.2 ablehnt, eigene Daten herunterladen und Konto löschen unter «Einstellungen», die Grenze von fünf Überarbeitungen lässt sich nicht mehr an der App vorbei zurücksetzen (Migration `0010_vierte_pruefung.sql`) |
 | 18.12.2026 | Teams-App: Der Anthropic-Schlüssel liegt jetzt verschlüsselt im OneDrive (AES-256-GCM). Entschlüsseln kann ihn nur Teams auf dem Gerät, auf dem er eingegeben wurde, auf einem neuen Gerät gibt man ihn einmal neu ein. Ein früher lesbar gespeicherter Schlüssel wird beim nächsten Öffnen verschlüsselt |
 | 18.12.2026 | Alle Befunde der zweiten unabhängigen Prüfung behoben. **Teams-App:** Kostenbremse wie mit Docker (Verbrauch, Modellwahl, Monatslimit mit Standard 20 US-Dollar), ehrlicher Hinweis, dass der Schlüssel unverschlüsselt im OneDrive liegt, lädt auch mehr als 200 Entwürfe und überspringt eine beschädigte Datei, nur noch in Teams statt auch auf SharePoint-Seiten. **Web-App:** Monatsbudget in US-Dollar pro Firma (Standard 50), geschätzte KI-Kosten pro Firma und Person, Tageslimit der Hilfsaufrufe einstellbar, Claude denkt bei Posts mittel und bei Hilfen wenig nach, gleichzeitige Änderungen an einem Entwurf gehen nicht mehr verloren, Entwürfe entfernter Mitglieder werden gelöscht, die Themenliste der Woche ist gegen Überschreiben geschützt. **Docker:** abgebrochene Aufrufe zählen mit der schon geschriebenen Antwort, PIN-Sperre zusätzlich für alle Geräte zusammen. **Überall:** Einstellungen in aufklappbaren Abschnitten, Schrift kommt mit der App statt von Google, Datum und Monat nach Schweizer Zeit, verbotene Wörter melden «Art» nicht mehr bei «Artikel» |
@@ -91,8 +109,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und viermal unabhängig geprüft (alle Befunde der Prüfungen vom 18.12. und die neuen der vierten Prüfung vom 20.12. behoben; die Befunde der Sicherheitsprüfung vom 19.12. bleiben bewusst offen), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.3.2.0 mit Kostenbremse und verschlüsseltem Schlüssel für mehrere Geräte), im Mandanten bereitgestellt und seit dem 19.12. für alle freigegeben |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und viermal unabhängig geprüft (alle Befunde der Prüfungen vom 18.12. und die neuen der vierten Prüfung vom 20.12. behoben; die Befunde der Sicherheitsprüfung vom 19.12. bleiben bewusst offen), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version, auch die sieben vom 23.12., ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.4.0.0 mit Ideen-Box, Kollegen-Boost und Wochenstart, Kostenbremse und verschlüsseltem Schlüssel für mehrere Geräte), im Mandanten bereitgestellt und seit dem 19.12. für alle freigegeben |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |

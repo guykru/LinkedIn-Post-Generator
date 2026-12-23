@@ -2,7 +2,7 @@
 import {
   BRANCHEN, LAENGEN, TOENE, abschluss, angebotListe, besteBeispiele, bildzeileOderErsterSatz, buildCarouselPrompt, buildHookPrompt, buildReplyPrompt,
   naechsteFolge, parseHook, parseReplies, parseSlides, serienListe, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
-  extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl,
+  extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl, buildBoostPrompt, parseBoost, autopilotQuellen, naechsteTermine,
   type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -157,7 +157,8 @@ export async function fragen(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   }
 }
 
-export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+/** intern: nur vom Wochenstart-Autopiloten gesetzt, nie aus der Anfrage */
+export async function post(u: Umfeld, eingabe: unknown, intern?: { autopilot: string; geplant: string | null }): Promise<Antwort> {
   const b = await vorbereiten(u);
   if (!b.ok) return b.antwort;
   const roh = objekt(eingabe);
@@ -208,9 +209,10 @@ export async function post(u: Umfeld, eingabe: unknown): Promise<Antwort> {
       titel: ohneEszett((thema?.titel || stichworte || bildzeileOderErsterSatz(varianten[0]) || 'Post aus einer Notiz').slice(0, 120)), ton: g.ton, varianten, pruefen,
       quelle: thema ? { titel: ohneEszett(thema.quelle_titel ?? ''), url: thema.quelle_url ?? null } : null,
       serie, angebot: angebot || null, ausNotiz: !stichworte && !thema && !!notiz,
+      saeule: angebot ? 'Angebot' : gelesen.saeule, autopilot: intern?.autopilot ?? null, geplant: intern?.geplant ?? null,
     };
     const id = await u.daten.entwurfSpeichern(entwurf, buchung.buchung);
-    return { status: 200, body: { id, varianten, pruefen, serie: entwurf.serie, angebot: entwurf.angebot, ausNotiz: entwurf.ausNotiz } };
+    return { status: 200, body: { id, titel: entwurf.titel, varianten, pruefen, serie: entwurf.serie, angebot: entwurf.angebot, ausNotiz: entwurf.ausNotiz, saeule: entwurf.saeule, geplant: entwurf.geplant } };
   } catch {
     // Die Antwort hat schon gekostet: Die Buchung bleibt
     return UNLESBAR();
@@ -467,4 +469,63 @@ export async function antworten(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   } catch {
     return UNLESBAR();
   }
+}
+
+/** Ideen für Kommentare der Kollegen nach dem Posten. Zählt als Hilfsaufruf, die Ideen bleiben am Entwurf. */
+export async function boost(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const w = await varianteWaehlen(u, eingabe);
+  if (!w.ok) return w.antwort;
+  const { b, entwurf, nr } = w;
+  const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  const gesperrt = await hilfeBuchen(u, b);
+  if (gesperrt) return gesperrt;
+  const r = await kiText(u, b, buildBoostPrompt({ post: entwurf.varianten[nr].text, profil, einstellungen }), HILFSAUFRUF);
+  if (!r.ok) return r.antwort;
+  let ideen: string[];
+  try {
+    ideen = parseBoost(extractJson(r.text)).map((t) => t.slice(0, 400));
+  } catch {
+    return UNLESBAR();
+  }
+  await u.daten.boostSpeichern(entwurf.id, ideen);
+  return { status: 200, body: { ideen } };
+}
+
+const tagVorher = (datum: string) => new Date(Date.parse(datum + 'T12:00:00Z') - 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * Wochenstart-Autopilot: höchstens zwei Entwürfe pro Woche und Person, zuerst aus offenen Ideen, sonst aus den
+ * Themen der Woche, geplant auf die nächsten guten Tage. Jeder Entwurf zählt als Post gegen das Monatslimit.
+ */
+export async function wochenstart(u: Umfeld, eingabe: unknown): Promise<Antwort> {
+  const b = await vorbereiten(u);
+  if (!b.ok) return b.antwort;
+  const woche = wochenbeginn(u.heute);
+  if ((await u.daten.autopilotEntwuerfe(woche)) > 0) return { status: 200, body: { entwuerfe: [], schon: true } };
+  const { einstellungen } = await u.daten.profil(b.firmaId);
+  const branche = BRANCHEN.includes(text(objekt(eingabe).branche)) ? text(objekt(eingabe).branche) : einstellungen.branche;
+  let liste: Thema[] = [];
+  const ideen = await u.daten.offeneIdeen();
+  if (ideen.length < 2) {
+    const t = await themen(u, { branche, fokus: '' });
+    if (t.status !== 200 && !ideen.length) return t;
+    if (t.status === 200) liste = (t.body as { themen: Thema[] }).themen;
+  }
+  const quellen = autopilotQuellen(ideen, liste, 2);
+  if (!quellen.length) return fehler('eingabe', 'Keine Ideen und keine Themen gefunden. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
+  const heute = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' }).format(u.heute);
+  const termine = naechsteTermine(tagVorher(heute), await u.daten.geplanteTage(), quellen.length);
+  const neu: { id: string; titel: string; geplant: string | null }[] = [];
+  for (const [i, q] of quellen.entries()) {
+    const r = await post(u, { ton: einstellungen.ton, laenge: einstellungen.laenge, branche, stichworte: q.idee ? q.idee.text : '', thema: q.thema ?? null },
+      { autopilot: woche, geplant: termine[i] ?? null });
+    if (r.status !== 200) {
+      if (!neu.length) return r;
+      break;
+    }
+    const body = r.body as { id: string; titel: string; geplant: string | null };
+    neu.push({ id: body.id, titel: body.titel, geplant: body.geplant });
+    if (q.idee) await u.daten.ideeVerwendet(q.idee.id, heute);
+  }
+  return { status: 200, body: { entwuerfe: neu, schon: false } };
 }

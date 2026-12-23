@@ -2,7 +2,7 @@
 import * as L from './logic.js';
 
 const MODEL = 'claude-fable-5-2';
-const VIEWS = [['neu', 'Neuer Post'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['kalender', 'Kalender'], ['kommentare', 'Kommentare'], ['profil', 'Firmenprofil']];
+const VIEWS = [['neu', 'Neuer Post'], ['ideen', 'Ideen-Box'], ['themen', 'Aktuelle Themen'], ['entwuerfe', 'Meine Entwürfe'], ['kalender', 'Kalender'], ['kommentare', 'Kommentare'], ['profil', 'Firmenprofil']];
 // Nur beim Betrieb auf dem eigenen Server vorhanden, in Claude braucht es keinen Schlüssel
 const SERVER = (window.claude && window.claude.einstellungen) || null;
 // Wo die Daten liegen: 'onedrive' (SharePoint-App), 'server' (Docker), sonst Claude oder Browser
@@ -20,7 +20,7 @@ const state = {
   themen: null, themenStand: '', themenOhneSuche: false, meinung: {}, gebiet: 'Alles', gebietEigen: '', themenFokus: '',
   profil: { was: '', wen: '', tabu: '' }, stil: '',
   e: L.normEinstellungen(null), fGeaendert: false,
-  drafts: [],
+  drafts: [], ideen: [], idee: '', ideeId: null, foto: null, boostLink: '',
   schluessel: null,
   gruendlichkeit: L.GRUENDLICHKEIT[0],
   version: null,
@@ -99,10 +99,13 @@ function loadLocal() {
   state.stil = local.get('stil', '');
   state.e = L.normEinstellungen(local.get('einstellungen', null));
   state.drafts = local.get('drafts', []);
+  state.ideen = L.normIdeen({ ideen: local.get('ideen', []) });
   const t = local.get('themen', null);
   if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; state.themenFokus = t.fokus || ''; }
 }
 function draftsPath() { return 'data/users/' + store.uid + '/lists/entwuerfe'; }
+function ideenPfad() { return 'data/users/' + store.uid + '/ideen'; }
+let ideenGeaendert = false; // nicht mit dem Server-Stand überschreiben, solange das Speichern noch läuft
 // Beim eigenen Server gilt dessen Stand für alle Geräte. Was nur in diesem Browser liegt, wird zuerst hochgeladen:
 // beim ersten Mal alle bisherigen Entwürfe, später solche, bei denen das Speichern nicht geklappt hat.
 const offen = {
@@ -119,7 +122,13 @@ async function ladeVomServer() {
   }
   // Auch ohne alte Entwürfe festhalten, dass die Übernahme erledigt ist. Sonst käme später Gelöschtes zurück.
   local.set('offen', []);
-  const [p, e, d, ein, k] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('firma/einstellungen').get(), db.doc('einstellungen/ki').get()]);
+  const [p, e, d, ein, k, ide] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('firma/einstellungen').get(), db.doc('einstellungen/ki').get(), db.doc(ideenPfad()).get()]);
+  if (!ideenGeaendert) {
+    // Einmalig: Ideen, die bisher nur in diesem Browser lagen, auf den Server heben
+    if (!ide.exists && state.ideen.length) await db.doc(ideenPfad()).set({ ideen: state.ideen });
+    else if (ide.exists) state.ideen = L.normIdeen(ide.data());
+    local.set('ideen', state.ideen);
+  }
   if (!dirty.e) {
     // Einmalig: Einstellungen, die bisher nur in diesem Browser lagen, auf den Server heben
     if (!ein.exists && local.get('einstellungen', null)) await db.doc('firma/einstellungen').set(state.e);
@@ -165,7 +174,7 @@ async function frischeAuf() {
   try { await ladeVomServer(); store.remote = true; } catch { return; }
   const tippt = document.activeElement && /^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
   const feld = document.getElementById('schluessel');
-  if (!busy && !tippt && !(feld && feld.value) && ['entwuerfe', 'kalender', 'profil', 'einstellungen'].includes(state.view)) render();
+  if (!busy && !tippt && !(feld && feld.value) && ['ideen', 'entwuerfe', 'kalender', 'profil', 'einstellungen'].includes(state.view)) render();
 }
 async function initStore() {
   try {
@@ -176,12 +185,14 @@ async function initStore() {
     if (!uid) return;
     store.db = db; store.uid = uid;
     if (SERVER) { await ladeVomServer(); store.remote = true; render(); return; }
-    const [p, e, d] = await Promise.all([
+    const [p, e, d, ide] = await Promise.all([
       db.doc('firma/profil').get(),
       db.doc('data/users/' + uid + '/einstellungen').get(),
       db.collection(draftsPath()).get(),
+      db.doc(ideenPfad()).get().catch(() => ({ exists: false })),
     ]);
     store.remote = true;
+    if (ide.exists && !ideenGeaendert) state.ideen = L.normIdeen(ide.data());
     if (p.exists && !dirty.profil) state.profil = Object.assign({ was: '', wen: '', tabu: '' }, p.data());
     if (e.exists && !dirty.stil) state.stil = String(e.data().stil || '');
     const remoteDrafts = (d.docs || []).map((x) => x.data()).filter((x) => x && x.id);
@@ -227,11 +238,30 @@ async function deleteDraft(id) {
   render();
 }
 
+async function saveIdeen() {
+  state.ideen = L.normIdeen({ ideen: state.ideen });
+  local.set('ideen', state.ideen);
+  if (!store.remote) return true;
+  ideenGeaendert = true;
+  try { await store.db.doc(ideenPfad()).set({ ideen: state.ideen }); return true; }
+  catch (e) { if (SERVER) { err = L.ablageFehler(ORT, e, 'Die Ideen liegen erst in diesem Browser.'); renderStatus(); } return false; }
+  finally { ideenGeaendert = false; }
+}
+async function speichereDatei(name, blob, ok, fehler) {
+  try {
+    const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
+    if (!dl) throw new Error('nicht verfügbar');
+    await dl.save({ filename: name, data: blob });
+    err = null; hint = ok;
+  } catch { hint = null; err = fehler; }
+  renderStatus();
+}
+
 // ---------- Abläufe ----------
 function go(view) {
   state.view = view; err = null; hint = null;
   if (view === 'einstellungen' && SERVER) { if (SERVER.version) ladeVersion(); if (SERVER.verbrauch) ladeVerbrauch(); }
-  if (['entwuerfe', 'kalender', 'kommentare', 'profil', 'einstellungen'].includes(view)) frischeAuf();
+  if (['ideen', 'entwuerfe', 'kalender', 'kommentare', 'profil', 'einstellungen'].includes(view)) frischeAuf();
   if (location.hash !== '#' + view) { try { history.replaceState(null, '', '#' + view); } catch { location.hash = view; } }
   render(); $main.focus();
 }
@@ -268,10 +298,11 @@ function writePost(thema) {
       titel: thema ? thema.titel : (notiz ? parsed.varianten[0].bildzeile : L.clip(f.stich)).slice(0, 80), ton: f.ton,
       varianten: parsed.varianten, pruefen: parsed.pruefen,
       quelle: thema && thema.quelle_url ? { titel: thema.quelle_titel || thema.quelle_url, url: thema.quelle_url } : null,
-      ausThema: !!thema, ausNotiz: !!notiz, serie, angebot,
+      ausThema: !!thema, ausNotiz: !!notiz, serie, angebot, saeule: angebot ? 'Angebot' : parsed.saeule,
     };
     state.v = 0; state.step = 3; state.view = 'neu';
     await saveDraft(state.result);
+    if (!thema && !notiz && state.ideeId) { ideeVerwendet(state.ideeId); state.ideeId = null; }
   });
 }
 function refine(wunsch) {
@@ -325,6 +356,168 @@ function findTopics() {
     local.set('themen', { themen: state.themen, stand: state.themenStand, ohneSuche: state.themenOhneSuche, fokus });
   });
 }
+// ---------- Ideen-Box ----------
+function ideeFesthalten() {
+  const idee = L.neueIdee(state.idee, new Date().toISOString(), 'i' + newId().slice(1));
+  if (!idee) { err = 'Schreib die Idee zuerst ins Feld, ein Satz reicht.'; renderStatus(); return; }
+  state.ideen = [idee, ...state.ideen]; state.idee = '';
+  hint = 'Idee festgehalten. Beim nächsten Post schlägt die App sie dir vor.';
+  saveIdeen(); render();
+}
+function ideeVerwendet(id) {
+  const i = state.ideen.find((x) => x.id === id);
+  if (i && !i.verwendet) { i.verwendet = today(); saveIdeen(); }
+}
+function ideeLoeschen(id) { state.ideen = state.ideen.filter((x) => x.id !== id); saveIdeen(); render(); }
+function ausIdee(i) {
+  Object.assign(state.f, { art: 'Stichworte', stich: i.text });
+  state.ideeId = i.id; state.step = 1; state.result = null; state.fragen = [];
+  go('neu');
+}
+
+// ---------- Diktat: Spracherkennung des Browsers ----------
+const Erkennung = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+let diktat = null; // { feld, erkennung }
+function diktatStopp() { if (diktat) { try { diktat.erkennung.stop(); } catch { /* schon aus */ } diktat = null; } }
+// lies/setze: holen und setzen den Text im Zustand, feldId ist das Eingabefeld, das mitwächst
+function diktatKnopf(feldId, lies, setze) {
+  if (!Erkennung) return null;
+  const an = diktat && diktat.feld === feldId;
+  return h('button', { class: 'btn small diktat' + (an ? ' an' : ''), type: 'button', 'aria-pressed': String(!!an), onclick: () => {
+    if (an) { diktatStopp(); render(); return; }
+    diktatStopp();
+    const er = new Erkennung();
+    er.lang = state.e.sprache === 'Englisch' ? 'en-US' : 'de-CH'; er.continuous = true; er.interimResults = false;
+    er.onresult = (ev) => {
+      let text = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) if (ev.results[i].isFinal) text += ev.results[i][0].transcript;
+      setze(L.mitDiktat(lies(), text));
+      const el = document.getElementById(feldId); if (el) el.value = lies();
+    };
+    er.onerror = (ev) => {
+      err = ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+        ? 'Das Mikrofon ist hier nicht freigegeben. Erlaube es im Browser, oder diktiere mit Windows-Taste + H (Mac: zweimal die Fn-Taste).'
+        : ev.error === 'no-speech' ? 'Nichts gehört. Sprich nach dem Klick einfach los.' : 'Die Spracherkennung hat nicht geklappt. Diktiere mit Windows-Taste + H (Mac: zweimal die Fn-Taste).';
+      diktat = null; render();
+    };
+    er.onend = () => { if (diktat && diktat.erkennung === er) { diktat = null; render(); } };
+    try { er.start(); diktat = { feld: feldId, erkennung: er }; err = null; hint = 'Sprich jetzt. Ein zweiter Klick beendet die Aufnahme.'; }
+    catch { err = 'Die Spracherkennung liess sich nicht starten.'; }
+    render();
+  } }, an ? 'Aufnahme beenden' : 'Einsprechen');
+}
+function diktatHinweis() {
+  return h('p', { class: 'dim' }, Erkennung
+    ? 'Beim Einsprechen schickt der Browser den Ton an seinen Erkennungsdienst (Edge: Microsoft, Chrome: Google). Ohne Mikrofon-Knopf geht es auch mit Windows-Taste + H.'
+    : 'Lieber reden als tippen? Diktiere mit Windows-Taste + H (Mac: zweimal die Fn-Taste), das geht in jedem Feld.');
+}
+
+// ---------- Kollegen-Boost ----------
+function boostIdeen() {
+  const r = state.result; if (!r) return;
+  const v = r.varianten[state.v];
+  run('Claude sammelt Ideen für Kommentare', async () => {
+    r.boost = L.parseBoost(await askJson(L.buildBoostPrompt({ post: v.text, profil: state.profil, einstellungen: state.e }), { modelTier: 'quick' }));
+    await saveDraft(r);
+  });
+}
+function boostLink(r, wert) {
+  const url = String(wert || '').trim();
+  if (!url) { delete r.linkedinUrl; saveDraft(r); return; }
+  if (!L.linkedinPostId(url)) { err = 'Das ist kein Link zu einem LinkedIn-Post. Kopiere ihn auf LinkedIn über «…» beim Post und «Link zum Beitrag kopieren».'; renderStatus(); return; }
+  r.linkedinUrl = url; r.gepostet = true; err = null;
+  hint = 'Link gespeichert, der Entwurf gilt als gepostet.';
+  saveDraft(r); render();
+}
+function inTeamsTeilen(r) {
+  window.open(L.teamsTeilenUrl(r.linkedinUrl, L.boostNachricht(r.linkedinUrl, r.boost || [])), '_blank', 'noopener');
+  hint = 'Teams fragt jetzt, in welchem Chat oder Kanal die Nachricht erscheinen soll.'; renderStatus();
+}
+
+// ---------- LinkedIn-Zahlen einlesen ----------
+async function zahlenEinlesen(datei) {
+  if (!datei) return;
+  await run('Die App liest die Zahlen von LinkedIn', async () => {
+    let tabellen;
+    if (/\.csv$/i.test(datei.name)) tabellen = [L.leseCsv(await datei.text())];
+    else tabellen = (await L.leseXlsx(new Uint8Array(await datei.arrayBuffer()))).map((b) => b.zeilen);
+    const zahlen = L.linkedinZahlen(tabellen);
+    if (!zahlen.length) throw new Error('In der Datei stehen keine Posts mit Link. Nimm den Export von LinkedIn unter «Analysen», Bereich «Beiträge».');
+    const { zugeordnet, offen } = L.zahlenZuordnen(state.drafts, zahlen);
+    for (const d of zugeordnet) {
+      const i = state.drafts.findIndex((x) => x.id === d.id);
+      Object.assign(state.drafts[i], d);
+      await saveDraft(state.drafts[i]);
+    }
+    hint = (zugeordnet.length ? (zugeordnet.length === 1 ? 'Ein Post hat' : zugeordnet.length + ' Posts haben') + ' jetzt Zahlen von LinkedIn.' : 'Kein Post liess sich zuordnen.')
+      + (offen ? ' ' + offen + ' aus der Datei ohne passenden Entwurf: Trag beim Entwurf unter «Wie lief er?» den Link zum Post ein, dann klappt es beim nächsten Mal.' : '');
+  });
+}
+
+// ---------- Eigenes Foto ----------
+async function fotoWaehlen(datei) {
+  if (!datei) return;
+  if (!/^image\//.test(datei.type)) { err = 'Das ist kein Bild. Nimm ein Foto im Format JPG oder PNG.'; renderStatus(); return; }
+  try { state.foto = await createImageBitmap(datei); err = null; hint = 'Foto gesetzt. Es bleibt nur bis zum Neuladen, das fertige Bild lädst du herunter.'; }
+  catch { err = 'Das Foto liess sich nicht öffnen.'; }
+  render();
+}
+
+// ---------- Wochenstart-Autopilot ----------
+async function autopilot(automatisch) {
+  if (busy) return;
+  await run('Wochenstart: Claude schreibt zwei Entwürfe für diese Woche', async () => {
+    const heute = today(); const woche = L.wochenStart(heute);
+    let quellen = L.autopilotQuellen(state.ideen, state.themen, 2);
+    if (quellen.length < 2) {
+      busy = 'Wochenstart: Claude sucht zuerst aktuelle Themen'; renderStatus();
+      const s = await needSample();
+      let canSearch = false;
+      try { canSearch = !!(await s.limits()).webSearch; } catch { canSearch = false; }
+      const res = await askRoh(L.buildTopicsPrompt({ branche: state.f.branche, heute, fokus: '' }), canSearch ? { webSearch: true, modelTier: 'default' } : { modelTier: 'default' });
+      state.themen = L.parseTopics(L.ohneEszett(L.extractJson(res.text)), canSearch && Array.isArray(res.quellen) ? res.quellen : undefined);
+      state.themenStand = heute; state.themenOhneSuche = !canSearch; state.themenFokus = '';
+      local.set('themen', { themen: state.themen, stand: heute, ohneSuche: !canSearch, fokus: '' });
+      quellen = L.autopilotQuellen(state.ideen, state.themen, 2);
+    }
+    if (!quellen.length) throw new Error('Keine Ideen und keine Themen gefunden. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
+    const belegt = state.drafts.filter((d) => d.geplant && !d.gepostet).map((d) => d.geplant);
+    const termine = L.naechsteTermine(L.lokalerTag(new Date(Date.now() - 86_400_000)), belegt, quellen.length);
+    const neu = [];
+    for (const [n, q] of quellen.entries()) {
+      busy = 'Wochenstart: Entwurf ' + (n + 1) + ' von ' + quellen.length; renderStatus();
+      const parsed = L.parseVariants(await askJson(L.buildPostPrompt({
+        stichworte: q.idee ? q.idee.text : '', ton: state.e.ton, laenge: state.e.laenge, branche: state.e.branche,
+        profil: state.profil, stil: state.stil, antworten: [], thema: q.thema || null, einstellungen: state.e,
+        beispiele: L.besteBeispiele(state.drafts, 2),
+      })));
+      for (const v of parsed.varianten) v.text = L.abschluss(v.text, state.e);
+      const d = {
+        id: newId(), erstellt: new Date().toISOString(),
+        titel: (q.thema ? q.thema.titel : q.idee.text).slice(0, 80), ton: state.e.ton,
+        varianten: parsed.varianten, pruefen: parsed.pruefen,
+        quelle: q.thema && q.thema.quelle_url ? { titel: q.thema.quelle_titel || q.thema.quelle_url, url: q.thema.quelle_url } : null,
+        ausThema: !!q.thema, ausNotiz: false, serie: null, angebot: '', saeule: parsed.saeule, autopilot: woche,
+      };
+      if (termine[n]) d.geplant = termine[n];
+      await saveDraft(d); neu.push(d);
+      if (q.idee) ideeVerwendet(q.idee.id);
+    }
+    hint = (automatisch ? 'Wochenstart: ' : '') + (neu.length === 1 ? 'Ein Entwurf liegt' : neu.length + ' Entwürfe liegen') + ' bereit'
+      + (neu.some((d) => d.geplant) ? ', eingeplant am ' + neu.filter((d) => d.geplant).map((d) => datumText(d.geplant)).join(' und ') : '') + (neu.some((d) => d.geplant) ? ' ' : '. ') + 'Lies sie vor dem Posten durch.';
+  });
+}
+let autopilotGeprueft = false;
+function autopilotWennFaellig() {
+  if (autopilotGeprueft || state.gesperrt) return;
+  autopilotGeprueft = true;
+  if (L.autopilotFaellig(state.e, state.drafts, today())) autopilot(true);
+}
+async function saveWochenIcs() {
+  await speichereDatei('linkedin-wochenstart.ics', new Blob([L.baueWochenIcs(today(), new Date().toISOString())], { type: 'text/calendar' }),
+    'Kalenderdatei gespeichert. Öffne sie, dann erinnert Outlook dich jeden Montag um 8 Uhr an deine LinkedIn-Woche.', 'Die Kalenderdatei liess sich hier nicht speichern.');
+}
+
 async function copyPost(btn) {
   const text = state.result.varianten[state.v].text;
   try { await navigator.clipboard.writeText(text); hint = 'Kopiert. Jetzt in LinkedIn einfügen.'; }
@@ -453,11 +646,19 @@ function serienZeile(ctx, V, serie, x, y, size) {
   ctx.font = '700 ' + size + 'px ' + V.font; ctx.textBaseline = 'alphabetic';
   ctx.fillText(serie.name + ', Folge ' + serie.nr, x + size * 1.15, y);
 }
-async function drawBild(canvas, zeile, serie) {
+async function drawBild(canvas, zeile, serie, foto) {
   const S = BILD.size, P = BILD.pad; canvas.width = S; canvas.height = S; const V = vorlage();
   try { await Promise.all([document.fonts.load('900 96px "Schibsted Grotesk"'), document.fonts.load('800 56px "Schibsted Grotesk"')]); } catch { /* Ersatzschrift */ }
   const ctx = canvas.getContext('2d');
   grund(ctx, V, S, S, 0.55, 0.5);
+  const aus = foto ? L.fotoAusschnitt(foto.width, foto.height) : null;
+  if (aus) {
+    // Eigenes Foto als Grund, abgedunkelt in der Grundfarbe, damit Logo und Schlagzeile lesbar bleiben
+    ctx.drawImage(foto, aus.sx, aus.sy, aus.sw, aus.sh, 0, 0, S, S);
+    const g = ctx.createLinearGradient(0, 0, 0, S);
+    g.addColorStop(0, V.bg + 'B3'); g.addColorStop(0.5, V.bg + '99'); g.addColorStop(1, V.bg + 'E6');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  }
   drawLogo(ctx, V.rechts ? S - P : P, V.unten ? S - P : P + 50, 60, V, V.rechts);
   // Schlagzeile: grösste Schrift, mit der sie in höchstens sechs Zeilen passt
   let size = 112, lines = [];
@@ -541,7 +742,7 @@ async function savePdf() {
 }
 function redrawBild() {
   const c = document.getElementById('bild'); const r = state.result;
-  if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '', r.serie);
+  if (c && r) drawBild(c, r.varianten[state.v].bildzeile || '', r.serie, state.foto);
 }
 async function saveBild() {
   const c = document.getElementById('bild'); if (!c) return;
@@ -622,8 +823,10 @@ function viewNeu() {
       chips('Grundlage', GRUNDLAGEN, f.art, (o) => { f.art = o; }),
       notizModus
         ? [area('notiz', 'Ticket, Störungsnotiz oder Changelog', f.notiz, 7, (v) => { f.notiz = v; }, 'Einfach einfügen, so wie es im Ticketsystem steht'),
+          diktatKnopf('notiz', () => f.notiz, (v) => { f.notiz = v; }),
           h('p', { class: 'dim' }, 'Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, falls doch etwas durchrutscht.')]
-        : area('stich', 'Deine Stichworte', f.stich, 3, (v) => { f.stich = v; }, 'z. B. Citrix-Migration am Wochenende, Montag lief alles'),
+        : [area('stich', 'Deine Stichworte', f.stich, 3, (v) => { f.stich = v; }, 'z. B. Citrix-Migration am Wochenende, Montag lief alles'),
+          h('div', { class: 'row' }, diktatKnopf('stich', () => f.stich, (v) => { f.stich = v; }), diktatHinweis())],
       h('div', { class: 'trenner' }),
       tonUndLaenge(),
       h('div', { class: 'split' },
@@ -645,7 +848,18 @@ function viewNeu() {
 }
 function neuSeite(notizModus) {
   const zuletzt = state.drafts.slice(0, 4);
+  const ideen = L.offeneIdeen(state.ideen).slice(0, 3);
+  const woche = L.wochenStart(today());
+  const dieseWoche = state.drafts.filter((d) => d.autopilot === woche);
   return h('aside', { class: 'neu-seite', 'aria-label': 'Hilfe und letzte Entwürfe' },
+    ideen.length && !notizModus ? h('div', { class: 'card' }, h('h2', null, 'Aus deiner Ideen-Box'),
+      h('ul', { class: 'zuletzt' }, ideen.map((i) => h('li', null, h('button', { type: 'button', onclick: () => ausIdee(i) }, h('span', null, i.text), h('small', null, 'nehmen'))))),
+      h('button', { class: 'linkknopf', type: 'button', onclick: () => go('ideen') }, 'Alle Ideen ansehen')) : null,
+    h('div', { class: 'card' }, h('h2', null, 'Wochenstart'),
+      dieseWoche.length
+        ? [h('p', { class: 'small' }, 'Für diese Woche liegen bereit:'), h('ul', { class: 'zuletzt' }, dieseWoche.map((d) => h('li', null, h('button', { type: 'button', onclick: () => oeffne(d) }, h('span', null, d.titel || 'Ohne Titel'), h('small', null, d.geplant ? datumText(d.geplant) : 'ohne Termin')))))]
+        : [h('p', { class: 'small' }, 'Zwei Entwürfe für diese Woche, aus deiner Ideen-Box und aktuellen Themen, gleich eingeplant.' + (state.e.autopilot === 'an' ? '' : ' Unter «Einstellungen» lässt sich das jeden Montag automatisch einschalten.')),
+          h('button', { class: 'btn outline small', type: 'button', disabled: !!busy, style: 'align-self: flex-start', onclick: () => autopilot(false) }, 'Zwei Entwürfe vorbereiten')]),
     notizModus ? null : h('div', { class: 'card' }, h('h2', null, 'Gute Stichworte'),
       h('ul', { class: 'tipps' },
         h('li', null, h('strong', null, 'Was ist passiert?'), ' Ein Projekt, ein Fehler, eine Frage vom Kunden.'),
@@ -679,7 +893,12 @@ function viewResult() {
           h('canvas', { id: 'bild', class: 'bild', width: '1200', height: '1200', role: 'img', 'aria-label': 'Bild zum Post mit flexunite-Logo und der Schlagzeile' }),
           h('div', { class: 'field' }, h('label', { for: 'bildzeile' }, 'Schlagzeile auf dem Bild'),
             h('input', { type: 'text', id: 'bildzeile', value: v.bildzeile || '', maxlength: String(L.BILDZEILE_MAX), oninput: (e) => { v.bildzeile = L.ohneEszett(e.target.value); redrawBild(); }, onchange: () => saveDraft(r) })),
-          h('button', { class: 'btn outline small', type: 'button', style: 'align-self: flex-start', onclick: saveBild }, 'Bild herunterladen')),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn outline small', type: 'button', onclick: saveBild }, 'Bild herunterladen'),
+            h('label', { class: 'btn small datei' }, state.foto ? 'Anderes Foto' : 'Eigenes Foto als Hintergrund',
+              h('input', { type: 'file', accept: 'image/*', class: 'versteckt', onchange: (e) => fotoWaehlen(e.target.files[0]) })),
+            state.foto ? h('button', { class: 'btn small', type: 'button', onclick: () => { state.foto = null; render(); } }, 'Foto entfernen') : null),
+          h('p', { class: 'dim' }, 'Echte Fotos vom Team oder vom Einsatz wirken auf LinkedIn oft stärker als Grafiken. Zeig keine Kunden, Bildschirme mit Daten oder Personen ohne deren Einverständnis.')),
         v.folien ? karussellKarte(r, v) : null),
       h('div', { class: 'tools' },
         h('button', { class: 'btn primary', type: 'button', disabled: !!busy, onclick: (e) => copyPost(e.currentTarget) }, 'Text kopieren'),
@@ -694,6 +913,8 @@ function viewResult() {
           vertraulich ? h('p', { class: 'notice', role: 'alert' }, vertraulich) : null,
           gesperrt.length ? h('p', { class: 'notice' }, 'Im Text stehen Wörter, die ihr nicht verwenden wollt: ' + gesperrt.join(', ') + '.') : null,
           r.quelle ? h('p', { class: 'small' }, 'Quelle: ', h('a', { href: L.safeUrl(r.quelle.url), target: '_blank', rel: 'noopener noreferrer' }, r.quelle.titel)) : null),
+        boostKarte(r),
+        r.angebot ? null : auswahl('saeule', 'Themensäule', L.SAEULEN.slice(0, 3), L.saeuleVon(r), (w) => { r.saeule = w; saveDraft(r); }),
         r.angebot ? h('div', { class: 'card' }, h('h2', null, 'Wenn sich jemand meldet'),
           h('p', { class: 'small' }, 'Dieser Post bietet an: «' + r.angebot + '». ' + (state.e.kontaktweg === 'Kommentar-Stichwort' ? 'Kommt ein Kommentar mit «' + L.kontaktStichwort(state.e) + '», schlägt dir der Kommentar-Helfer die Antwort und die Direktnachricht vor.' : 'Antworte am selben Tag, solange das Interesse frisch ist.')),
           h('button', { class: 'btn small', type: 'button', onclick: () => { state.k.postId = r.id; state.k.ergebnis = null; go('kommentare'); } }, 'Zum Kommentar-Helfer')) : null,
@@ -706,6 +927,20 @@ function viewResult() {
           h('p', { class: 'dim' }, 'Die Prüfung kennt nur bekannte Muster. Am natürlichsten wird der Text mit deiner Stilvorlage im Firmenprofil und eigenen Einzelheiten in den Rückfragen.')),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
         h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.f.notiz = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
+}
+function boostKarte(r) {
+  const link = !!L.linkedinPostId(r.linkedinUrl);
+  return h('div', { class: 'card' }, h('h2', null, 'Kollegen-Boost'),
+    h('p', { class: 'small' }, 'Kommentare in der ersten Stunde bringen einem Post die meiste Reichweite. Nach dem Posten schickst du den Kollegen den Link mit Ideen zum Kommentieren.'),
+    h('div', { class: 'field' }, h('label', { for: 'boost-link' }, 'Link zum Post auf LinkedIn'),
+      h('input', { type: 'url', id: 'boost-link', value: r.linkedinUrl || '', placeholder: 'https://www.linkedin.com/feed/update/…', onchange: (e) => boostLink(r, e.target.value) })),
+    r.boost ? h('ol', { class: 'boost' }, r.boost.map((t) => h('li', null, t))) : null,
+    h('div', { class: 'row' },
+      h('button', { class: 'btn small', type: 'button', disabled: !!busy, onclick: boostIdeen }, r.boost ? 'Neue Ideen' : 'Ideen für Kommentare'),
+      r.boost && link ? h('button', { class: 'btn primary small', type: 'button', onclick: () => inTeamsTeilen(r) }, 'In Teams teilen') : null,
+      r.boost && link ? h('button', { class: 'btn small', type: 'button', onclick: () => kopiere(L.boostNachricht(r.linkedinUrl, r.boost), 'Nachricht kopiert. Füg sie im Teams-Chat ein.') }, 'Nachricht kopieren') : null),
+    r.boost && !link ? h('p', { class: 'dim' }, 'Füg oben den Link zum Post ein, dann lässt sich die Nachricht in Teams teilen.') : null,
+    r.boost ? h('p', { class: 'dim' }, 'Die Ideen sind Anstösse. Echte Kommentare in eigenen Worten wirken, kopierte fallen auf. Was in eckigen Klammern steht, füllt jeder mit seiner eigenen Erfahrung.') : null);
 }
 function hookKarte(v) {
   const k = v.hook; const vor = L.bessereVorschlaege(k);
@@ -760,13 +995,44 @@ function viewThemen() {
       h('button', { class: 'btn outline small', type: 'button', disabled: !!busy, style: 'align-self: flex-start', onclick: () => writePost(t) }, 'Entwurf schreiben'))))
       : (busy ? null : h('p', { class: 'small' }, 'Noch keine Themen geladen. Die Suche startet erst, wenn du auf den Knopf drückst.')));
 }
+// ---------- Ideen-Box ----------
+function viewIdeen() {
+  const offen = L.offeneIdeen(state.ideen).reverse();
+  const erledigt = state.ideen.filter((i) => i.verwendet);
+  return h('div', { class: 'col' },
+    h('div', null, h('h1', null, 'Ideen-Box'), h('p', { class: 'lead' }, 'Halte fest, was dir im Alltag auffällt, auch unterwegs vom Handy aus. Beim nächsten Post ist der Stoff schon da.')),
+    h('div', { class: 'panel' },
+      h('div', { class: 'field' }, h('label', { for: 'idee' }, 'Neue Idee'),
+        h('textarea', { id: 'idee', rows: '3', value: state.idee, maxlength: String(L.IDEE_MAX), placeholder: 'z. B. Kunde hatte heute wieder das MFA-Problem nach dem Handywechsel', oninput: (e) => { state.idee = e.target.value; },
+          onkeydown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) ideeFesthalten(); } })),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn primary', type: 'button', onclick: ideeFesthalten }, 'Festhalten'),
+        diktatKnopf('idee', () => state.idee, (v) => { state.idee = v.slice(0, L.IDEE_MAX); })),
+      diktatHinweis()),
+    statusBlock(),
+    offen.length ? h('div', { class: 'grid' }, offen.map((i) => h('div', { class: 'card' },
+      h('div', { class: 'rubrik' }, String(i.erstellt).slice(0, 10).split('-').reverse().join('.')),
+      h('p', null, i.text),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn outline small', type: 'button', onclick: () => ausIdee(i) }, 'Daraus einen Post machen'),
+        h('button', { class: 'btn small', type: 'button', onclick: () => ideeLoeschen(i.id) }, 'Löschen')))))
+      : h('p', { class: 'small' }, 'Noch keine offenen Ideen. Ein Satz reicht, die Rückfragen holen den Rest aus dir heraus.'),
+    erledigt.length ? h('details', { class: 'card abschnitt' }, h('summary', null, h('h2', null, 'Schon verwendet'), h('span', { class: 'dim' }, String(erledigt.length))),
+      h('div', { class: 'inhalt' }, h('ul', { class: 'plan' }, erledigt.map((i) => h('li', null, h('span', { class: 'titel' }, i.text),
+        h('button', { class: 'btn small', type: 'button', onclick: () => ideeLoeschen(i.id) }, 'Löschen')))))) : null);
+}
+
 // ---------- Entwürfe, Lernkurve, Kalender, Kommentare ----------
 const TAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 const datumText = (d) => new Date(d + 'T12:00:00').toLocaleDateString('de-CH', { weekday: 'short', day: 'numeric', month: 'short' });
 function oeffne(d) { state.result = d; state.v = (d.ergebnis && d.varianten[d.ergebnis.variante]) ? d.ergebnis.variante : 0; state.step = 3; go('neu'); }
 function saveErgebnis(d) {
   const zahl = (id) => Math.max(0, Math.round(Number(document.getElementById(id).value)) || 0);
-  d.ergebnis = { variante: Number(document.getElementById('erg-v').value) || 0, reaktionen: zahl('erg-r'), kommentare: zahl('erg-k'), aufrufe: zahl('erg-a') };
+  const link = document.getElementById('erg-l').value.trim();
+  if (link && !L.linkedinPostId(link)) { err = 'Das ist kein Link zu einem LinkedIn-Post.'; renderStatus(); return; }
+  d.ergebnis = Object.assign({}, d.ergebnis && d.ergebnis.interaktionen ? { interaktionen: d.ergebnis.interaktionen } : {},
+    { variante: Number(document.getElementById('erg-v').value) || 0, reaktionen: zahl('erg-r'), kommentare: zahl('erg-k'), aufrufe: zahl('erg-a') });
+  if (link) d.linkedinUrl = link; else delete d.linkedinUrl;
   d.gepostet = true; state.ergebnisOffen = null;
   hint = 'Ergebnis gespeichert. Neue Posts orientieren sich an den Posts, die am besten gelaufen sind.';
   saveDraft(d); render();
@@ -778,28 +1044,39 @@ function ergebnisForm(d) {
     h('div', { class: 'field' }, h('label', { for: 'erg-v' }, 'Gepostete Variante'),
       h('select', { id: 'erg-v' }, d.varianten.map((x, i) => h('option', { value: String(i), selected: i === (e.variante || 0) }, x.titel || 'Variante ' + (i + 1))))),
     h('div', { class: 'drei' }, feld('erg-r', 'Reaktionen', e.reaktionen), feld('erg-k', 'Kommentare', e.kommentare), feld('erg-a', 'Aufrufe', e.aufrufe)),
+    h('div', { class: 'field' }, h('label', { for: 'erg-l' }, 'Link zum Post (für das Einlesen der Zahlen)'), h('input', { type: 'url', id: 'erg-l', value: d.linkedinUrl || '', placeholder: 'https://www.linkedin.com/feed/update/…' })),
     h('div', { class: 'row' },
       h('button', { class: 'btn primary small', type: 'button', onclick: () => saveErgebnis(d) }, 'Ergebnis speichern'),
       h('button', { class: 'btn small', type: 'button', onclick: () => { state.ergebnisOffen = null; render(); } }, 'Abbrechen')));
+}
+function ergebnisText(e) {
+  return [e.reaktionen ? e.reaktionen + ' Reaktionen' : null, e.kommentare ? e.kommentare + ' Kommentare' : null,
+    e.interaktionen ? e.interaktionen + ' Interaktionen' : null, e.aufrufe ? e.aufrufe + ' Aufrufe' : null].filter(Boolean).join(', ') || 'noch keine Zahlen';
+}
+function importKarte() {
+  return h('div', { class: 'card' }, h('h2', null, 'Zahlen von LinkedIn einlesen'),
+    h('p', { class: 'small' }, 'Statt von Hand eintragen: In LinkedIn unter «Analysen» bei den Beiträgen auf «Exportieren» klicken und die Excel-Datei hier wählen. Die App ordnet die Posts über den Link zu, sonst über den Tag, an dem der Entwurf geplant und gepostet war.'),
+    h('label', { class: 'btn small datei', style: 'align-self: flex-start' }, 'Datei wählen (xlsx oder csv)',
+      h('input', { type: 'file', accept: '.xlsx,.csv', class: 'versteckt', disabled: !!busy, onchange: (e) => zahlenEinlesen(e.target.files[0]) })));
 }
 function lernKarte() {
   const mit = state.drafts.filter((d) => L.wirkung(d.ergebnis) > 0).sort((a, b) => L.wirkung(b.ergebnis) - L.wirkung(a.ergebnis));
   if (!mit.length) return h('p', { class: 'dim' }, 'Trag bei geposteten Entwürfen ein, wie sie gelaufen sind. Die App schreibt neue Posts dann eher so wie deine stärksten.');
   return h('div', { class: 'card lern' }, h('h2', null, 'Die App lernt aus ' + mit.length + (mit.length === 1 ? ' Post' : ' Posts')),
     h('p', { class: 'small' }, 'Neue Posts orientieren sich in Länge, Aufbau und Einstieg an deinen stärksten. Ein Kommentar zählt dabei dreimal so viel wie eine Reaktion.'),
-    h('ol', null, mit.slice(0, 3).map((d, i) => h('li', { class: i < 2 ? 'vorbild' : null }, h('strong', null, d.titel || 'Ohne Titel'), ' ', h('span', { class: 'dim' }, d.ergebnis.reaktionen + ' Reaktionen, ' + d.ergebnis.kommentare + ' Kommentare' + (i < 2 ? ', dient als Vorbild' : ''))))));
+    h('ol', null, mit.slice(0, 3).map((d, i) => h('li', { class: i < 2 ? 'vorbild' : null }, h('strong', null, d.titel || 'Ohne Titel'), ' ', h('span', { class: 'dim' }, ergebnisText(d.ergebnis) + (i < 2 ? ', dient als Vorbild' : ''))))));
 }
 function viewEntwuerfe() {
   return h('div', { class: 'col' },
     h('div', null, h('h1', null, 'Meine Entwürfe'), h('p', { class: 'lead' }, ORT === 'server' ? 'Alles, was mit dieser App erzeugt wurde. Alle Geräte im Netz sehen dieselbe Liste.' : 'Alles, was du erzeugt hast. Nur du siehst diese Liste.')),
-    state.drafts.length ? lernKarte() : null,
+    state.drafts.length ? h('div', { class: 'zweispaltig' }, h('div', { class: 'spalte' }, lernKarte()), h('div', { class: 'spalte' }, importKarte())) : null,
     state.unlesbar ? h('p', { class: 'notice' }, (state.unlesbar === 1 ? 'Ein Entwurf liess' : state.unlesbar + ' Entwürfe liessen') + ' sich im OneDrive nicht lesen und fehlt in der Liste. Versuche es später noch einmal. Bleibt es so, ist die Datei im App-Ordner beschädigt.') : null,
     statusBlock(),
     state.drafts.length ? h('div', { class: 'grid' }, state.drafts.map((d) => h('div', { class: 'card' },
-      h('div', { class: 'rubrik' }, [String(d.erstellt || '').slice(0, 10), d.ton, d.serie ? d.serie.name + ' ' + d.serie.nr : null, d.gepostet ? 'gepostet' : d.geplant ? 'geplant für ' + datumText(d.geplant) : null].filter(Boolean).join(', ')),
+      h('div', { class: 'rubrik' }, [String(d.erstellt || '').slice(0, 10), L.saeuleVon(d), d.autopilot ? 'Wochenstart' : null, d.serie ? d.serie.name + ' ' + d.serie.nr : null, d.gepostet ? 'gepostet' : d.geplant ? 'geplant für ' + datumText(d.geplant) : null].filter(Boolean).join(', ')),
       h('h2', null, d.titel || 'Ohne Titel'),
       h('p', { class: 'small' }, String((d.varianten && d.varianten[0] && d.varianten[0].text) || '').slice(0, 140) + ' …'),
-      d.ergebnis && state.ergebnisOffen !== d.id ? h('p', { class: 'small' }, h('strong', null, d.ergebnis.reaktionen + ' Reaktionen, ' + d.ergebnis.kommentare + ' Kommentare'), d.ergebnis.aufrufe ? ', ' + d.ergebnis.aufrufe + ' Aufrufe' : '') : null,
+      d.ergebnis && state.ergebnisOffen !== d.id ? h('p', { class: 'small' }, h('strong', null, ergebnisText(d.ergebnis))) : null,
       state.ergebnisOffen === d.id ? ergebnisForm(d) : h('div', { class: 'row' },
         h('button', { class: 'btn outline small', type: 'button', onclick: () => oeffne(d) }, 'Öffnen'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { state.ergebnisOffen = d.id; hint = null; render(); } }, d.ergebnis ? 'Ergebnis ändern' : 'Wie lief er?'),
@@ -828,6 +1105,17 @@ async function saveIcs() {
   } catch { hint = null; err = 'Die Kalenderdatei liess sich hier nicht speichern.'; }
   renderStatus();
 }
+function mixKarte() {
+  const mix = L.themenMix(state.drafts);
+  if (!mix.gesamt) return null;
+  const max = Math.max(...Object.values(mix.anzahl), 1);
+  return h('div', { class: 'card mix' }, h('h2', null, 'Themen-Mix'),
+    h('p', { class: 'small' }, (mix.gesamt === 1 ? 'Der letzte Post' : 'Die letzten ' + mix.gesamt + ' Posts') + ' mit Termin oder schon gepostet, nach Themensäule. Gut gemischt bleiben Leser dran.'),
+    h('ul', { class: 'mix-liste' }, L.SAEULEN.map((s) => h('li', null, h('span', null, s),
+      h('span', { class: 'balken', role: 'img', 'aria-label': mix.anzahl[s] + ' Posts' }, h('span', { style: 'width: ' + Math.round((mix.anzahl[s] / max) * 100) + '%' })),
+      h('strong', null, String(mix.anzahl[s]))))),
+    mix.hinweise.map((t) => h('p', { class: 'notice' }, t)));
+}
 function viewKalender() {
   const heute = today(); const wochen = L.kalenderWochen(heute, 4);
   const offen = state.drafts.filter((d) => !d.gepostet);
@@ -845,6 +1133,7 @@ function viewKalender() {
       wochen.map((w) => h('div', { class: 'woche', role: 'row' }, w.map((tag) => h('div', { role: 'cell', class: 'tag' + (L.istGuterTag(tag) ? ' gut' : '') + (tag === heute ? ' heute' : '') + (tag < heute ? ' vorbei' : '') },
         h('span', { class: 'nr' }, String(Number(tag.slice(8))) + (tag.slice(8) === '01' || tag === wochen[0][0] ? '. ' + new Date(tag + 'T12:00:00').toLocaleDateString('de-CH', { month: 'short' }) : '')),
         geplant.filter((d) => d.geplant === tag).map((d) => h('button', { class: 'eintrag', type: 'button', title: d.titel || '', onclick: () => oeffne(d) }, h('span', null, d.titel || 'Ohne Titel')))))))),
+    mixKarte(),
     h('div', { class: 'row' },
       h('button', { class: 'btn', type: 'button', disabled: !geplant.length, onclick: saveIcs }, 'Erinnerungen für Outlook herunterladen'),
       h('span', { class: 'dim' }, geplant.length ? geplant.length + ' geplant' : 'Noch nichts geplant')),
@@ -1094,6 +1383,14 @@ function abschnitt(id, el, stand, offenVorgabe = false) {
   d.append(h('div', { class: 'inhalt' }, ...el.childNodes));
   return d;
 }
+function wochenstartKarte() {
+  return h('div', { class: 'card' }, h('h2', null, 'Wochenstart-Autopilot'),
+    h('p', { class: 'small' }, 'Beim ersten Öffnen der App in einer neuen Woche schreibt Claude zwei Entwürfe, zuerst aus der Ideen-Box, sonst aus aktuellen Themen, und plant sie auf die nächsten guten Tage ein. Veröffentlicht wird nichts.'),
+    h('div', { class: 'chips', role: 'group', 'aria-label': 'Wochenstart-Autopilot' }, [['aus', 'Aus, nur von Hand'], ['an', 'Jede Woche automatisch']].map(([w, t]) =>
+      h('button', { class: 'chip', type: 'button', 'aria-pressed': String(state.e.autopilot === w), onclick: () => { setze('autopilot', w); render(); } }, t))),
+    h('p', { class: 'dim' }, 'Kostet pro Woche etwa so viel wie zwei Posts und, wenn die Ideen nicht reichen, eine Themensuche. Gilt ab dem Speichern der Einstellungen.'),
+    h('button', { class: 'btn small', type: 'button', style: 'align-self: flex-start', onclick: saveWochenIcs }, 'Montags-Erinnerung für Outlook'));
+}
 function viewEinstellungen() {
   const s = state.schluessel;
   const stand = { app: 'Ein Schlüssel ist hinterlegt.', env: 'Ein Schlüssel aus der Datei .env ist in Gebrauch.' };
@@ -1103,6 +1400,7 @@ function viewEinstellungen() {
     abschnitt('vorgaben', schreibvorgaben(), state.e.ton + ', ' + state.e.laenge, true),
     abschnitt('serien', serienUndAnfragen(), [L.serienListe(state.e.serien).length + ' Serien', L.angebotListe(state.e.angebote).length + ' Angebote'].join(', ')),
     abschnitt('bild', bildvorlage()),
+    abschnitt('wochenstart', wochenstartKarte(), state.e.autopilot === 'an' ? 'jeden Montag' : 'von Hand'),
     statusBlock(),
     h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', onclick: saveEinstellungen }, 'Einstellungen speichern'))),
     h('div', { class: 'spalte' },
@@ -1131,7 +1429,7 @@ function viewEinstellungen() {
 function render() {
   $menu.replaceChildren(...VIEWS.map(([id, label]) => h('button', { type: 'button', 'aria-current': state.view === id ? 'page' : null, onclick: () => go(id) }, label)));
   $storage.textContent = L.speicherHinweis(L.speicherOrt({ remote: store.remote, ort: ORT, gesperrt: state.gesperrt }));
-  const view = { neu: viewNeu, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
+  const view = { neu: viewNeu, ideen: viewIdeen, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
   redrawBild(); redrawFolien(); zeichneMuster();
 }
@@ -1150,7 +1448,8 @@ function start(saved) {
   if (VIEWS.some(([id]) => id === fromHash)) state.view = fromHash;
   addEventListener('hashchange', () => { const v = location.hash.slice(1); if (VIEWS.some(([id]) => id === v) && v !== state.view) { state.view = v; render(); } });
   render();
-  initStore();
+  // Der Autopilot prüft erst, wenn Entwürfe und Einstellungen vom Speicher da sind
+  initStore().then(() => setTimeout(autopilotWennFaellig, 500));
   if (SERVER) {
     // Die SharePoint-App kennt weder Version noch PIN. Im OneDrive kostet jedes Auffrischen viele Anfragen, darum dort nicht bei jedem Fokuswechsel.
     ladeEinstellungen();

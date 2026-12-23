@@ -57,6 +57,8 @@ export const LOGO_POSITIONEN = ['oben links', 'oben rechts', 'unten links', 'unt
 export const BILD_SCHRIFTEN = ['Schibsted Grotesk', 'Serif', 'Mono'];
 export const KONTAKTWEGE = ['Kommentar-Stichwort', 'Direktnachricht', 'Buchungslink', 'E-Mail'];
 export const ZIELE = ['Sichtbarkeit', 'Anfragen gewinnen'];
+// Themensäulen für den Themen-Mix im Kalender
+export const SAEULEN = ['Fachwissen', 'Hinter den Kulissen', 'Persönlich', 'Angebot'];
 const langtext = (max) => ({ vorgabe: '', norm: (w) => (typeof w === 'string' ? ohneEszett(w).replace(/\r/g, '').trim().slice(0, max) : '') });
 const FELDER = {
   ton: wahl(TOENE, 'Fachlich'),
@@ -79,6 +81,7 @@ const FELDER = {
   kontaktweg: wahl(KONTAKTWEGE, 'Kommentar-Stichwort'),
   kontaktStichwort: kurztext(20),
   kontaktAdresse: kurztext(200),
+  autopilot: wahl(['aus', 'an'], 'aus'),
 };
 export const VORGABE_EINSTELLUNGEN = Object.freeze(Object.fromEntries(Object.entries(FELDER).map(([k, f]) => [k, f.vorgabe])));
 
@@ -296,9 +299,10 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
   parts.push('', EHRLICH, '', handwerk(einstellungen, anfragen), '', NATUERLICH, '',
     'Zu jeder Variante gehört eine Bildzeile: die Kernaussage des Posts als Schlagzeile für ein Bild, höchstens 60 Zeichen, ohne Hashtags, ohne Anführungszeichen, ohne Punkt am Ende. Auch für sie gilt die Ehrlichkeitsregel.',
     'Erstelle zusätzlich eine Prüfliste: jede Zahl, jeder Name und jede Behauptung im Post, die der Nutzer vor dem Veröffentlichen prüfen sollte, je ein kurzer Satz. Nenne dabei, woher die Angabe stammt.',
+    `Ordne den Post genau einer Themensäule zu: ${SAEULEN.map((s) => '«' + s + '»').join(', ')}. «Angebot» nur, wenn der Post etwas anbietet.`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
-    '{"varianten": [{"titel": "zwei bis drei Wörter", "text": "der Post", "bildzeile": "Schlagzeile für das Bild"}, {"titel": "...", "text": "...", "bildzeile": "..."}, {"titel": "...", "text": "...", "bildzeile": "..."}], "pruefen": ["Hinweis 1", "Hinweis 2"]}');
+    '{"varianten": [{"titel": "zwei bis drei Wörter", "text": "der Post", "bildzeile": "Schlagzeile für das Bild"}, {"titel": "...", "text": "...", "bildzeile": "..."}, {"titel": "...", "text": "...", "bildzeile": "..."}], "pruefen": ["Hinweis 1", "Hinweis 2"], "saeule": "eine der Themensäulen"}');
   return parts.join('\n');
 }
 
@@ -312,7 +316,7 @@ export function parseVariants(value) {
   }));
   if (varianten.length < 3 || varianten.some((v) => !v.text)) throw new Error('Die Antwort enthielt keine drei vollständigen Varianten.');
   const pruefen = Array.isArray(value.pruefen) ? value.pruefen.filter((p) => typeof p === 'string' && p.trim()).map((p) => p.trim()) : [];
-  return { varianten, pruefen };
+  return { varianten, pruefen, saeule: SAEULEN.includes(value.saeule) ? value.saeule : SAEULEN[0] };
 }
 
 // Suchgebiet für «Aktuelle Themen». «Alles» sucht ohne Einschränkung.
@@ -815,7 +819,8 @@ export function parseReplies(value) {
 const anzahl = (w) => { const n = Number(w); return Number.isFinite(n) && n > 0 ? n : 0; };
 // Ein Kommentar zählt dreifach: Er kostet Leser mehr Mühe als eine Reaktion und bringt mehr Reichweite.
 export function wirkung(ergebnis) {
-  return ergebnis ? anzahl(ergebnis.reaktionen) + 3 * anzahl(ergebnis.kommentare) : 0;
+  // Aus dem Export von LinkedIn kommen nur «Interaktionen» (Reaktionen, Kommentare, Reposts, Klicks zusammen)
+  return ergebnis ? Math.max(anzahl(ergebnis.reaktionen) + 3 * anzahl(ergebnis.kommentare), anzahl(ergebnis.interaktionen)) : 0;
 }
 // Die Texte der Posts, die am besten gelaufen sind. Sie dienen neuen Posts als Vorbild.
 export function besteBeispiele(entwuerfe, wieViele) {
@@ -833,4 +838,289 @@ export function linkedinUrl(text) {
   if (!t) return basis;
   const url = basis + '&text=' + encodeURIComponent(t);
   return url.length > LINKEDIN_URL_MAX ? basis : url;
+}
+
+// ---------- Themen-Mix ----------
+export function saeuleVon(d) {
+  if (d && d.angebot) return 'Angebot';
+  return d && SAEULEN.includes(d.saeule) ? d.saeule : SAEULEN[0];
+}
+// Mischung der letzten acht geplanten oder geposteten Posts, mit Hinweisen, wenn sie einseitig wird
+export function themenMix(entwuerfe) {
+  const liste = (entwuerfe || []).filter((d) => d && (d.geplant || d.gepostet))
+    .sort((a, b) => String(a.geplant || a.erstellt || '').localeCompare(String(b.geplant || b.erstellt || ''))).slice(-8);
+  const anzahl = Object.fromEntries(SAEULEN.map((s) => [s, 0]));
+  const folge = liste.map(saeuleVon);
+  for (const s of folge) anzahl[s]++;
+  const hinweise = [];
+  if (folge.some((s, i) => s === 'Angebot' && folge[i + 1] === 'Angebot' && folge[i + 2] === 'Angebot')) {
+    hinweise.push('Drei Angebote hintereinander: Leser merken das schnell. Plan dazwischen einen Post mit Fachwissen oder einen Blick hinter die Kulissen.');
+  } else if (liste.length >= 4 && anzahl.Angebot / liste.length > 0.4) {
+    hinweise.push('Mehr als ein Drittel der Posts bietet etwas an. Gut läuft eher einer von vier oder fünf.');
+  }
+  if (liste.length >= 4) {
+    for (const s of SAEULEN.slice(0, 3)) if (!anzahl[s]) hinweise.push('Noch nichts aus «' + s + '». Abwechslung hält die Leser bei der Stange.');
+  }
+  return { gesamt: liste.length, anzahl, hinweise };
+}
+
+// ---------- Kollegen-Boost ----------
+// Die Nummer eines LinkedIn-Posts aus seinem Link, oder null
+export function linkedinPostId(url) {
+  let u;
+  try { u = new URL(String(url || '').trim()); } catch { return null; }
+  if (u.protocol !== 'https:' || !/(^|\.)linkedin\.com$/.test(u.hostname)) return null;
+  const m = decodeURIComponent(u.pathname).match(/(?:activity|ugcPost|share)[:-](\d{10,25})/);
+  return m ? m[1] : null;
+}
+export function buildBoostPrompt({ post, profil, einstellungen }) {
+  const e = normEinstellungen(einstellungen);
+  return [
+    'Ein Techniker hat gerade diesen LinkedIn-Post veröffentlicht. Seine Kollegen wollen in der ersten Stunde kommentieren, damit LinkedIn den Post mehr Leuten zeigt.',
+    'Schlage vier kurze Ideen für Kommentare vor, die Kollegen als Anstoss nehmen und in eigene Worte fassen. Jede höchstens 200 Zeichen, unterschiedlich im Ansatz:',
+    'eine Frage zum Inhalt, eine eigene Erfahrung als Lücke zum Ausfüllen in eckigen Klammern (zum Beispiel [bei uns war es ...]), eine Ergänzung aus der Praxis, ein Hinweis, für wen der Post nützlich ist.',
+    'Kein leeres Lob wie «Toller Post!», keine Hashtags, keine Werbung. Erfinde keine Erlebnisse, Zahlen, Kunden oder Namen: Was nur der Kollege wissen kann, kommt als Lücke in eckige Klammern.',
+    `Sprache: ${e.sprache === 'Englisch' ? 'Englisch' : 'Deutsch'}, Anrede wie unter Kollegen.`,
+    '',
+    profilBlock(profil),
+    '',
+    EHRLICH,
+    '',
+    NATUERLICH,
+    '- Schweizer Rechtschreibung: nie Eszett, immer „ss“.',
+    '',
+    `Der Post:\n<post>\n${clip(post)}\n</post>`,
+    '',
+    'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
+    '{"ideen": ["Idee 1", "Idee 2", "Idee 3", "Idee 4"]}',
+  ].join('\n');
+}
+export function parseBoost(value) {
+  const list = value && Array.isArray(value.ideen) ? value.ideen : [];
+  const ideen = list.filter((t) => typeof t === 'string' && t.trim()).map((t) => ohneEszett(t.trim())).slice(0, 4);
+  if (!ideen.length) throw new Error('Die Antwort enthielt keine Ideen für Kommentare.');
+  return ideen;
+}
+export function boostNachricht(url, ideen) {
+  return ['Ich habe gerade auf LinkedIn gepostet: ' + url, '',
+    'Wenn ihr in der ersten Stunde kommentiert, zeigt LinkedIn den Beitrag mehr Leuten. Ein paar Ideen, gern in euren eigenen Worten und mit eurer eigenen Erfahrung:',
+    ...(ideen || []).map((t, i) => (i + 1) + '. ' + t)].join('\n');
+}
+// Öffnet «In Teams teilen»: Dort wählt man Chat oder Kanal, die Nachricht steht schon drin
+const TEAMS_URL_MAX = 3500;
+export function teamsTeilenUrl(href, text) {
+  const basis = 'https://teams.microsoft.com/share?href=' + encodeURIComponent(href) + '&msgText=';
+  let t = String(text || '');
+  while (t && (basis + encodeURIComponent(t)).length > TEAMS_URL_MAX) t = t.slice(0, Math.max(0, t.length - 200)).trimEnd();
+  return basis + encodeURIComponent(t);
+}
+
+// ---------- Diktat ----------
+export function mitDiktat(alt, neu) {
+  const n = ohneEszett(String(neu || '')).trim();
+  const a = String(alt || '');
+  if (!n) return a;
+  return (a + (!a || /\s$/.test(a) ? '' : ' ') + n).slice(0, MAX_INPUT);
+}
+
+// ---------- Ideen-Box ----------
+export const IDEE_MAX = 500;
+export const IDEEN_ANZAHL = 200;
+export function neueIdee(text, jetzt, id) {
+  const t = ohneEszett(String(text || '')).replace(/\r/g, '').trim().slice(0, IDEE_MAX);
+  return t ? { id, text: t, erstellt: jetzt } : null;
+}
+export function normIdeen(wert) {
+  const roh = wert && Array.isArray(wert.ideen) ? wert.ideen : [];
+  const gesehen = new Set(); const liste = [];
+  for (const i of roh) {
+    if (!istObjekt(i) || !['id', 'text', 'erstellt'].every((k) => typeof i[k] === 'string') || gesehen.has(i.id)) continue;
+    gesehen.add(i.id);
+    liste.push(typeof i.verwendet === 'string' ? { id: i.id, text: i.text, erstellt: i.erstellt, verwendet: i.verwendet } : { id: i.id, text: i.text, erstellt: i.erstellt });
+  }
+  return liste.slice(0, IDEEN_ANZAHL);
+}
+export const offeneIdeen = (ideen) => (ideen || []).filter((i) => !i.verwendet).sort((a, b) => String(a.erstellt).localeCompare(String(b.erstellt)));
+
+// ---------- LinkedIn-Zahlen einlesen ----------
+// Liest eine xlsx-Datei (Export von LinkedIn) ohne Zusatzbibliothek: Zip-Verzeichnis, Deflate und XML der Blätter
+async function entpacke(daten, methode) {
+  if (methode === 0) return daten;
+  if (methode !== 8) throw new Error('Diese Datei ist anders gepackt als erwartet.');
+  const strom = new Blob([daten]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(strom).arrayBuffer());
+}
+const xmlText = (t) => t.replace(/&(lt|gt|quot|apos|amp|#(\d+)|#x([0-9a-f]+));/gi, (_, n, d, x) =>
+  d ? String.fromCodePoint(Number(d)) : x ? String.fromCodePoint(parseInt(x, 16)) : { lt: '<', gt: '>', quot: '"', apos: "'", amp: '&' }[n.toLowerCase()]);
+const attribut = (attrs, name) => { const m = attrs.match(new RegExp('(?:^|\\s)' + name + '="([^"]*)"')); return m ? xmlText(m[1]) : ''; };
+export async function leseXlsx(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  let ende = -1;
+  for (let i = b.length - 22; i >= Math.max(0, b.length - 66000); i--) if (dv.getUint32(i, true) === 0x06054b50) { ende = i; break; }
+  if (ende < 0) throw new Error('Das ist keine Excel-Datei (xlsx).');
+  const dateien = new Map(); const dec = new TextDecoder();
+  let p = dv.getUint32(ende + 16, true);
+  for (let n = dv.getUint16(ende + 10, true); n > 0; n--) {
+    if (p + 46 > b.length || dv.getUint32(p, true) !== 0x02014b50) throw new Error('Die Excel-Datei ist beschädigt.');
+    const methode = dv.getUint16(p + 10, true); const groesse = dv.getUint32(p + 20, true);
+    const nl = dv.getUint16(p + 28, true); const el = dv.getUint16(p + 30, true); const kl = dv.getUint16(p + 32, true);
+    const lokal = dv.getUint32(p + 42, true); const name = dec.decode(b.subarray(p + 46, p + 46 + nl));
+    dateien.set(name, { methode, groesse, lokal });
+    p += 46 + nl + el + kl;
+  }
+  const lies = async (name) => {
+    const f = dateien.get(name); if (!f) return '';
+    const start = f.lokal + 30 + dv.getUint16(f.lokal + 26, true) + dv.getUint16(f.lokal + 28, true);
+    return dec.decode(await entpacke(b.subarray(start, start + f.groesse), f.methode));
+  };
+  const geteilt = [...(await lies('xl/sharedStrings.xml')).matchAll(/<si>([\s\S]*?)<\/si>/g)]
+    .map((m) => [...m[1].matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((t) => xmlText(t[1])).join(''));
+  const ziele = Object.fromEntries([...(await lies('xl/_rels/workbook.xml.rels')).matchAll(/<Relationship\b([^>]*)\/?>/g)]
+    .map((m) => [attribut(m[1], 'Id'), attribut(m[1], 'Target')]));
+  const blaetter = [];
+  for (const m of (await lies('xl/workbook.xml')).matchAll(/<sheet\b([^>]*)\/?>/g)) {
+    const ziel = ziele[attribut(m[1], 'r:id')] || '';
+    const pfad = ziel.startsWith('/') ? ziel.slice(1) : 'xl/' + ziel.replace(/^\.\//, '');
+    const xml = await lies(pfad);
+    const zeilen = [];
+    for (const r of xml.matchAll(/<row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/row>)/g)) {
+      const nr = Number(attribut(r[1], 'r')) || zeilen.length + 1;
+      const zeile = [];
+      for (const c of (r[2] || '').matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const ref = attribut(c[1], 'r').match(/^[A-Z]+/);
+        const spalte = ref ? [...ref[0]].reduce((s, ch) => s * 26 + ch.charCodeAt(0) - 64, 0) - 1 : zeile.length;
+        const typ = attribut(c[1], 't'); const inhalt = c[2] || '';
+        const v = (inhalt.match(/<v>([\s\S]*?)<\/v>/) || [])[1];
+        let wert = '';
+        if (typ === 's') wert = geteilt[Number(v)] ?? '';
+        else if (typ === 'inlineStr') wert = [...inhalt.matchAll(/<t(?:\s[^>]*)?>([\s\S]*?)<\/t>/g)].map((t) => xmlText(t[1])).join('');
+        else if (v !== undefined) wert = xmlText(v);
+        while (zeile.length < spalte) zeile.push('');
+        zeile[spalte] = wert;
+      }
+      while (zeilen.length < nr - 1) zeilen.push([]);
+      zeilen[nr - 1] = zeile;
+    }
+    blaetter.push({ name: attribut(m[1], 'name'), zeilen });
+  }
+  return blaetter;
+}
+export function leseCsv(text) {
+  const t = String(text || '').replace(/^\uFEFF/, '');
+  const erste = t.split('\n')[0];
+  const trenner = (erste.match(/;/g) || []).length > (erste.match(/,/g) || []).length ? ';' : ',';
+  const zeilen = []; let zeile = []; let feld = ''; let inQ = false;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (inQ) {
+      if (ch === '"' && t[i + 1] === '"') { feld += '"'; i++; } else if (ch === '"') inQ = false; else feld += ch;
+    } else if (ch === '"') inQ = true;
+    else if (ch === trenner) { zeile.push(feld); feld = ''; }
+    else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && t[i + 1] === '\n') i++;
+      zeile.push(feld); zeilen.push(zeile); zeile = []; feld = '';
+    } else feld += ch;
+  }
+  if (feld || zeile.length) { zeile.push(feld); zeilen.push(zeile); }
+  return zeilen;
+}
+function zahlAus(w) {
+  const s = String(w ?? '').replace(/['’\s]/g, '');
+  if (!s) return 0;
+  const n = /^\d{1,3}([.,]\d{3})+$/.test(s) ? Number(s.replace(/[.,]/g, '')) : Number(s.replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+function datumAus(w) {
+  const s = String(w ?? '').trim(); let m;
+  const iso = (j, mo, t) => (Number(mo) >= 1 && Number(mo) <= 12 && Number(t) >= 1 && Number(t) <= 31 ? `${j}-${String(mo).padStart(2, '0')}-${String(t).padStart(2, '0')}` : '');
+  if ((m = s.match(/^(\d{4})-(\d{2})-(\d{2})/))) return iso(m[1], m[2], m[3]);
+  if ((m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})/))) return iso(m[3], m[2], m[1]);
+  if ((m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/))) return iso(m[3], m[1], m[2]);
+  if (/^\d{5}(\.\d+)?$/.test(s)) return new Date(Date.UTC(1899, 11, 30) + Math.floor(Number(s)) * TAG).toISOString().slice(0, 10);
+  return '';
+}
+// Aus den Tabellen eines Exports: je Post Link, Datum, Interaktionen und Impressionen. LinkedIn legt im Blatt
+// «TOP POSTS» zwei Tabellen nebeneinander, jede mit eigener Link-Spalte; darum zählt jede Link-Spalte als eigener Teil.
+export function linkedinZahlen(tabellen) {
+  const posts = new Map();
+  const istKopf = (z) => typeof z === 'string' && z.length < 60 && !/^https?:/i.test(z) && /url|link/i.test(z);
+  for (const zeilen of tabellen || []) {
+    for (let k = 0; k < zeilen.length; k++) {
+      const kopf = zeilen[k] || [];
+      const starts = kopf.map((z, i) => (istKopf(z) ? i : -1)).filter((i) => i >= 0);
+      if (!starts.length) continue;
+      const teile = starts.map((s, n) => {
+        const spalten = kopf.map((z, i) => ({ z: String(z || ''), i })).filter(({ i }) => i > s && i < (starts[n + 1] ?? Infinity));
+        const finde = (re) => (spalten.find(({ z }) => re.test(z)) || { i: -1 }).i;
+        return { url: s, datum: finde(/date|datum/i), impressionen: finde(/impression/i), interaktionen: finde(/engagement|interaktion/i) };
+      });
+      for (let r = k + 1; r < zeilen.length; r++) {
+        const z = zeilen[r] || [];
+        if (starts.some((s) => istKopf(z[s]))) break;
+        for (const t of teile) {
+          const id = linkedinPostId(z[t.url]);
+          if (!id) continue;
+          const p = posts.get(id) || { id, url: String(z[t.url]).trim(), datum: '', interaktionen: 0, impressionen: 0 };
+          if (t.datum >= 0 && !p.datum) p.datum = datumAus(z[t.datum]);
+          if (t.interaktionen >= 0) p.interaktionen = zahlAus(z[t.interaktionen]) || p.interaktionen;
+          if (t.impressionen >= 0) p.impressionen = zahlAus(z[t.impressionen]) || p.impressionen;
+          posts.set(id, p);
+        }
+      }
+      break;
+    }
+  }
+  return [...posts.values()];
+}
+// Ordnet die Zahlen den Entwürfen zu: über den gespeicherten Link, sonst über den einzigen geposteten Entwurf
+// ohne Link, der für diesen Tag geplant war. Liefert die geänderten Entwürfe und wie viele Posts offen blieben.
+export function zahlenZuordnen(entwuerfe, zahlen) {
+  const liste = (entwuerfe || []).filter((d) => d && Array.isArray(d.varianten));
+  const vergeben = new Set(); const zugeordnet = []; let offen = 0;
+  for (const z of zahlen || []) {
+    let d = liste.find((x) => !vergeben.has(x.id) && linkedinPostId(x.linkedinUrl) === z.id);
+    if (!d && z.datum) {
+      const kandidaten = liste.filter((x) => !vergeben.has(x.id) && x.gepostet && !x.linkedinUrl && x.geplant === z.datum);
+      if (kandidaten.length === 1) d = kandidaten[0];
+    }
+    if (!d) { offen++; continue; }
+    vergeben.add(d.id);
+    const e = d.ergebnis || {};
+    zugeordnet.push({ ...d, gepostet: true, linkedinUrl: d.linkedinUrl || z.url,
+      ergebnis: { variante: Number(e.variante) || 0, reaktionen: anzahl(e.reaktionen), kommentare: anzahl(e.kommentare), aufrufe: z.impressionen, interaktionen: z.interaktionen } });
+  }
+  return { zugeordnet, offen };
+}
+
+// ---------- Eigenes Foto ----------
+// Quadratischer Ausschnitt aus der Mitte des Fotos
+export function fotoAusschnitt(breite, hoehe) {
+  if (!(breite > 0 && hoehe > 0)) return null;
+  const s = Math.min(breite, hoehe);
+  return { sx: Math.round((breite - s) / 2), sy: Math.round((hoehe - s) / 2), sw: s, sh: s };
+}
+
+// ---------- Wochenstart-Autopilot ----------
+export function wochenStart(heute) {
+  const t = alsZeit(heute);
+  return alsDatum(t - ((new Date(t).getUTCDay() + 6) % 7) * TAG);
+}
+// Fällig, wenn eingeschaltet und noch kein Entwurf dieser Woche vom Autopilot stammt. Die Entwürfe liegen bei
+// Docker auf dem Server, so läuft er auch mit mehreren Geräten nur einmal pro Woche.
+export function autopilotFaellig(einstellungen, entwuerfe, heute) {
+  const woche = wochenStart(heute);
+  return normEinstellungen(einstellungen).autopilot === 'an' && !(entwuerfe || []).some((d) => d && d.autopilot === woche);
+}
+export function autopilotQuellen(ideen, themen, wieViele) {
+  return [...offeneIdeen(ideen).map((idee) => ({ idee })), ...(themen || []).map((thema) => ({ thema }))].slice(0, wieViele);
+}
+// Wiederkehrender Termin jeden Montag um 8 Uhr: Woche planen, Entwürfe ansehen
+export function baueWochenIcs(heute, jetzt) {
+  const stempel = String(jetzt).replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const tag = alsDatum(alsZeit(wochenStart(heute)) + 7 * TAG).replace(/-/g, '');
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//flexunite//LinkedIn Post Generator//DE',
+    'BEGIN:VEVENT', 'UID:wochenstart@linkedin-post-generator', `DTSTAMP:${stempel}`, `DTSTART:${tag}T080000`, `DTEND:${tag}T081500`,
+    'RRULE:FREQ=WEEKLY;BYDAY=MO', 'SUMMARY:LinkedIn-Woche planen', 'DESCRIPTION:Entwürfe der Woche im LinkedIn Post Generator ansehen und einplanen',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:LinkedIn-Woche planen', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
 }

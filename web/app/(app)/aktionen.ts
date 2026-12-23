@@ -2,7 +2,8 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getMitgliedschaft, getUser, supabaseAufServer } from '@/lib/supabase/server';
-import { BILDZEILE_MAX, clip, mitNeuemHook, nachHookWechsel, hookVon, normEinstellungen, ohneEszett, type Folie, type Variante } from '@/lib/post-logic';
+import { BILDZEILE_MAX, IDEE_MAX, SAEULEN, clip, linkedinPostId, mitNeuemHook, nachHookWechsel, hookVon, normEinstellungen, ohneEszett, zahlenZuordnen, type Folie, type Variante, type Zahlen } from '@/lib/post-logic';
+import { heuteZuerich } from '@/lib/entwurf-kurz';
 
 export type Meldung = { fehler: string | null; ok?: string | null };
 
@@ -131,13 +132,15 @@ export async function entwurfGepostet(id: string): Promise<void> {
 }
 
 /** Wie der Post lief. Nur ganze Zahlen ab 0, die Variante 0 bis 2. Markiert den Entwurf als gepostet. */
-export async function ergebnisSpeichern(id: string, werte: { variante: unknown; reaktionen: unknown; kommentare: unknown; aufrufe: unknown }): Promise<Meldung> {
+export async function ergebnisSpeichern(id: string, werte: { variante: unknown; reaktionen: unknown; kommentare: unknown; aufrufe: unknown; interaktionen?: unknown; link?: unknown }): Promise<Meldung> {
   if (!UUID.test(id)) return { fehler: 'Diesen Entwurf gibt es nicht.' };
   const zahl = (v: unknown) => Math.min(10_000_000, Math.max(0, Math.round(Number(v)) || 0));
   const variante = [0, 1, 2].includes(Number(werte.variante)) ? Number(werte.variante) : 0;
-  const ergebnis = { variante, reaktionen: zahl(werte.reaktionen), kommentare: zahl(werte.kommentare), aufrufe: zahl(werte.aufrufe) };
+  const link = typeof werte.link === 'string' ? werte.link.trim() : '';
+  if (link && !linkedinPostId(link)) return { fehler: 'Das ist kein Link zu einem LinkedIn-Post.' };
+  const ergebnis = { variante, reaktionen: zahl(werte.reaktionen), kommentare: zahl(werte.kommentare), aufrufe: zahl(werte.aufrufe), ...(zahl(werte.interaktionen) ? { interaktionen: zahl(werte.interaktionen) } : {}) };
   const db = await supabaseAufServer();
-  const { error } = await db.from('entwuerfe').update({ ergebnis, gepostet: true }).eq('id', id);
+  const { error } = await db.from('entwuerfe').update({ ergebnis, gepostet: true, linkedin_url: link || null }).eq('id', id);
   if (error) return { fehler: 'Das Ergebnis konnte nicht gespeichert werden.' };
   revalidatePath('/entwuerfe');
   return { fehler: null, ok: 'Ergebnis gespeichert. Neue Posts orientieren sich an den Posts, die am besten gelaufen sind.' };
@@ -164,4 +167,71 @@ export async function folienSpeichern(id: string, nr: number, folien: Folie[]): 
   const varianten = data?.varianten as Variante[] | undefined;
   if (!varianten?.[nr]?.folien) return;
   await varianteAendern(id, nr, { folien: sauber });
+}
+
+// ---------- Ideen-Box ----------
+export async function ideeAnlegen(text: string): Promise<Meldung> {
+  const m = await getMitgliedschaft();
+  if (!m) return { fehler: 'Du bist nicht mehr angemeldet.' };
+  const t = ohneEszett(String(text ?? '')).replace(/\r/g, '').trim().slice(0, IDEE_MAX);
+  if (!t) return { fehler: 'Schreib die Idee zuerst ins Feld, ein Satz reicht.' };
+  const db = await supabaseAufServer();
+  const { error } = await db.from('ideen').insert({ firma_id: m.firmaId, text: t });
+  if (error) return { fehler: /200/.test(error.message) ? 'Die Ideen-Box ist voll (200 Ideen). Lösch zuerst ein paar alte.' : 'Die Idee konnte nicht gespeichert werden.' };
+  revalidatePath('/ideen'); revalidatePath('/');
+  return { fehler: null, ok: 'Idee festgehalten. Beim nächsten Post schlägt die App sie dir vor.' };
+}
+
+export async function ideeLoeschen(daten: FormData) {
+  const id = String(daten.get('id') ?? '');
+  if (!UUID.test(id)) return;
+  const db = await supabaseAufServer();
+  await db.from('ideen').delete().eq('id', id);
+  revalidatePath('/ideen'); revalidatePath('/');
+}
+
+export async function ideeVerwenden(id: string): Promise<void> {
+  if (!UUID.test(id)) return;
+  const db = await supabaseAufServer();
+  await db.from('ideen').update({ verwendet: heuteZuerich() }).eq('id', id).is('verwendet', null);
+  revalidatePath('/ideen');
+}
+
+// ---------- Themensäule, Link zum Post, Zahlen von LinkedIn ----------
+export async function saeuleSpeichern(id: string, saeule: string): Promise<void> {
+  if (!UUID.test(id) || !(SAEULEN as string[]).includes(saeule)) return;
+  const db = await supabaseAufServer();
+  await db.from('entwuerfe').update({ saeule }).eq('id', id);
+  revalidatePath('/kalender'); revalidatePath('/entwuerfe');
+}
+
+/** Link zum geposteten Post. Wer ihn einträgt, hat gepostet. Leer nimmt den Link weg. */
+export async function linkSpeichern(id: string, link: string): Promise<Meldung> {
+  if (!UUID.test(id)) return { fehler: 'Diesen Entwurf gibt es nicht.' };
+  const url = String(link ?? '').trim();
+  if (url && !linkedinPostId(url)) return { fehler: 'Das ist kein Link zu einem LinkedIn-Post. Kopiere ihn auf LinkedIn über «…» beim Post und «Link zum Beitrag kopieren».' };
+  const db = await supabaseAufServer();
+  const { error } = await db.from('entwuerfe').update(url ? { linkedin_url: url, gepostet: true } : { linkedin_url: null }).eq('id', id);
+  if (error) return { fehler: 'Der Link konnte nicht gespeichert werden.' };
+  revalidatePath('/entwuerfe'); revalidatePath('/kalender');
+  return { fehler: null, ok: url ? 'Link gespeichert, der Entwurf gilt als gepostet.' : 'Link entfernt.' };
+}
+
+/** Ordnet die Zahlen aus dem Export von LinkedIn den eigenen Entwürfen zu und speichert sie. */
+export async function zahlenSpeichern(zahlen: Zahlen[]): Promise<Meldung> {
+  if (!Array.isArray(zahlen) || zahlen.length > 500) return { fehler: 'Die Datei enthält zu viele Posts.' };
+  const zahl = (v: unknown) => Math.min(100_000_000, Math.max(0, Math.round(Number(v)) || 0));
+  const sauber: Zahlen[] = zahlen.map((z) => ({ id: String(z?.id ?? ''), url: String(z?.url ?? ''), datum: /^\d{4}-\d{2}-\d{2}$/.test(String(z?.datum)) ? String(z.datum) : '', interaktionen: zahl(z?.interaktionen), impressionen: zahl(z?.impressionen) }))
+    .filter((z) => linkedinPostId(z.url) === z.id && z.id);
+  const db = await supabaseAufServer();
+  const { data, error } = await db.from('entwuerfe').select('id, varianten, linkedin_url, gepostet, geplant, ergebnis').order('erstellt', { ascending: false }).limit(500);
+  if (error) return { fehler: 'Die Entwürfe liessen sich nicht laden.' };
+  const liste = (data ?? []).map((d) => ({ ...d, linkedinUrl: d.linkedin_url as string | null }));
+  const { zugeordnet, offen } = zahlenZuordnen(liste, sauber);
+  for (const d of zugeordnet) {
+    await db.from('entwuerfe').update({ ergebnis: d.ergebnis, gepostet: true, linkedin_url: d.linkedinUrl }).eq('id', d.id);
+  }
+  revalidatePath('/entwuerfe');
+  const teil = zugeordnet.length ? (zugeordnet.length === 1 ? 'Ein Post hat' : `${zugeordnet.length} Posts haben`) + ' jetzt Zahlen von LinkedIn.' : 'Kein Post liess sich zuordnen.';
+  return { fehler: null, ok: teil + (offen ? ` ${offen} aus der Datei ohne passenden Entwurf: Trag beim Entwurf unter «Wie lief er?» den Link zum Post ein, dann klappt es beim nächsten Mal.` : '') };
 }

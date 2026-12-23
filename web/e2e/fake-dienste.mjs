@@ -18,7 +18,8 @@ function zuruecksetzen(neu = {}) {
       personen: [{ user_id: USER.id, stil: '' }],
       firmenschluessel_info: [{ firma_id: FIRMA, endung: neu.chiffre ? 'wxyz' : null, limit_pro_person: neu.limit ?? 30 }],
       verbrauch: [{ user_id: USER.id, firma_id: FIRMA, monat: '2026-12-01', posts: neu.posts ?? 0 }],
-      entwuerfe: (neu.entwuerfe ?? []).map((e) => ({ user_id: USER.id, firma_id: FIRMA, ton: 'Fachlich', pruefen: [], quelle: null, ueberarbeitungen: 0, geplant: null, gepostet: false, ergebnis: null, serie: null, angebot: null, aus_notiz: false, ...e })),
+      entwuerfe: (neu.entwuerfe ?? []).map((e) => ({ user_id: USER.id, firma_id: FIRMA, ton: 'Fachlich', pruefen: [], quelle: null, ueberarbeitungen: 0, geplant: null, gepostet: false, ergebnis: null, serie: null, angebot: null, aus_notiz: false, saeule: null, linkedin_url: null, boost: null, autopilot: null, ...e })),
+      ideen: (neu.ideen ?? []).map((i, n) => ({ id: `66666666-6666-4666-8666-${String(n + 1).padStart(12, '0')}`, user_id: USER.id, firma_id: FIRMA, verwendet: null, erstellt: `2026-12-1${n}T10:00:00Z`, ...i })),
       themen: [],
       einladungen: [],
     },
@@ -56,6 +57,9 @@ function filter(zeilen, url) {
   for (const [k, v] of url.searchParams) {
     if (v.startsWith('eq.')) out = out.filter((r) => String(r[k]) === v.slice(3));
     if (v.startsWith('is.null')) out = out.filter((r) => r[k] == null);
+    if (v.startsWith('not.is.null')) out = out.filter((r) => r[k] != null);
+    // Nur die Form, die der Kalender braucht: or=(gepostet.eq.true,geplant.not.is.null)
+    if (k === 'or') out = out.filter((r) => v.slice(1, -1).split(',').some((b) => { const [f, ...rest] = b.split('.'); const w = rest.join('.'); return w === 'not.is.null' ? r[f] != null : w.startsWith('eq.') ? String(r[f]) === w.slice(3) : false; }));
   }
   return out;
 }
@@ -86,7 +90,8 @@ const RPC = {
     const id = `33333333-3333-4333-8333-${String(t.length + 1).padStart(12, '0')}`;
     const x = a.p_extra ?? {};
     t.push({ id, user_id: USER.id, firma_id: FIRMA, titel: a.p_titel, ton: a.p_ton, varianten: a.p_varianten, pruefen: a.p_pruefen, quelle: a.p_quelle, ueberarbeitungen: 0, erstellt: '2026-12-18T10:00:00Z',
-      geplant: null, gepostet: false, ergebnis: null, serie: x.serie ?? null, angebot: x.angebot ?? null, aus_notiz: !!x.aus_notiz });
+      geplant: x.geplant ?? null, gepostet: false, ergebnis: null, serie: x.serie ?? null, angebot: x.angebot ?? null, aus_notiz: !!x.aus_notiz,
+      saeule: x.saeule ?? null, autopilot: x.autopilot ?? null, linkedin_url: null, boost: null });
     return id;
   },
   ueberarbeitung_zaehlen: (a) => {
@@ -167,6 +172,7 @@ async function anthropic(req, res, url) {
   else if (prompt.includes('"vorschlaege"')) text = JSON.stringify({ note: 6, urteil: 'Konkret, aber das Problem fehlt.', vorschlaege: [{ text: 'Montag, 7 Uhr: kein Telefon klingelte nach der Citrix-Migration.', note: 8 }, { text: 'Ein Satz ohne Gewinn.', note: 5 }] });
   else if (prompt.includes('"folien"')) text = JSON.stringify({ folien: [{ titel: 'Die beste Migration bemerkt niemand', text: 'Ein Wochenende, keine Störung.' }, { titel: 'Generalprobe', text: 'Zwei Wochen vorher.' }, { titel: 'Und bei euch?', text: 'Was ist euer wichtigster Schritt?' }] });
   else if (prompt.includes('"antworten"')) text = JSON.stringify({ antworten: [{ art: 'Kurz und herzlich', text: 'Danke dir! Genau so war es.' }, { art: 'Mit Rückfrage', text: 'Wie testet ihr den Rückweg?' }], nachricht: prompt.includes('CHECKLISTE') ? 'Hallo, hier ist die Checkliste. Melde dich bei Fragen.' : '' });
+  else if (prompt.includes('"ideen"')) text = JSON.stringify({ ideen: ['Wie habt ihr die Benutzer vorgewarnt?', 'Bei uns war es [eure Erfahrung].', 'Ergänzung aus dem Support: Wiederherstellungscodes vorher drucken.', 'Nützlich für alle, die im Januar Handys tauschen.'] });
   else if (prompt.includes('"themen"')) text = JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Neue Lücke in VPN-Gateways', warum: 'Viele KMU nutzen sie.', quelle_titel: 'Hersteller', quelle_url: 'https://example.com/advisory' }] });
   else if (prompt.includes('"varianten"')) text = JSON.stringify(VARIANTEN);
   else text = 'Kürzer: Citrix migriert, Montag lief alles. Groß.';
@@ -182,7 +188,7 @@ http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   const p = url.pathname;
   if (p === '/__zustand' && req.method === 'POST') { zuruecksetzen(await lesen(req)); return json(res, 200, { ok: true }); }
-  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, anfragen: z.anfragen, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit, kontoGeloescht: z.kontoGeloescht });
+  if (p === '/__zustand') return json(res, 200, { kiAufrufe: z.kiAufrufe, chiffre: z.chiffre, entwuerfe: z.tabellen.entwuerfe.length, einstellungen: z.tabellen.firmenprofile[0].einstellungen, kosten: z.kosten, anfragen: z.anfragen, budgetUsd: z.budgetUsd, hilfenLimit: z.hilfenLimit, kontoGeloescht: z.kontoGeloescht, ideen: z.tabellen.ideen, entwurfListe: z.tabellen.entwuerfe });
   if (p.startsWith('/v1/')) return anthropic(req, res, url);
   if (p === '/auth/v1/user') return req.headers.authorization ? json(res, 200, USER) : json(res, 401, { message: 'kein Token' });
   if (p.startsWith('/auth/v1/')) return json(res, 200, {});
@@ -203,11 +209,14 @@ http.createServer(async (req, res) => {
       if (zeilen.length === 1) return json(res, 200, zeilen[0]);
       return json(res, 406, { code: 'PGRST116', message: 'JSON object requested, multiple (or no) rows returned', details: `The result contains ${zeilen.length} rows` });
     };
+    // count: 'exact' mit head: true fragt nur die Zahl ab
+    if (req.method === 'HEAD') { const n = filter(t, url).length; res.writeHead(200, { 'Content-Range': n ? `0-${n - 1}/${n}` : '*/0' }); return res.end(); }
     if (req.method === 'GET') return antworte(name === 'entwuerfe' ? [...filter(t, url)].reverse() : filter(t, url));
     if (req.method === 'POST') {
       const body = await lesen(req);
       const zeile = { ...body };
       if (name === 'entwuerfe') Object.assign(zeile, { id: `33333333-3333-4333-8333-${String(t.length + 1).padStart(12, '0')}`, ueberarbeitungen: 0, erstellt: '2026-12-18T10:00:00Z' });
+      if (name === 'ideen') Object.assign(zeile, { id: `66666666-6666-4666-8666-${String(t.length + 1).padStart(12, '0')}`, user_id: USER.id, erstellt: '2026-12-23T10:00:00Z', verwendet: null });
       if (name === 'einladungen') Object.assign(zeile, { id: `44444444-4444-4444-8444-${String(t.length + 1).padStart(12, '0')}`, eingeloest: null });
       const konflikt = url.searchParams.get('on_conflict');
       const i = konflikt ? t.findIndex((r) => r[konflikt] === zeile[konflikt]) : -1;

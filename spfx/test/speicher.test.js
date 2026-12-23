@@ -234,3 +234,13 @@ test('loesche entfernt den Schlüssel auf allen Geräten', async () => {
   assert.equal(await geraetA.lies(), null);
   assert.equal(await geraetA.anderesGeraet(), false);
 });
+
+test('die Ideen-Box liegt als eigene Datei im App-Ordner', async () => {
+  const g = fakeGraph();
+  const { db } = oeffneSpeicher(g);
+  const wert = { ideen: [{ id: 'i1', text: 'Serverraum aufgeräumt', erstellt: '2026-12-23' }] };
+  await db.doc('data/users/lokal/ideen').set(wert);
+  assert.deepEqual(JSON.parse(g.dateien.get('linkedin-post-generator/data~users~lokal~ideen.json')), wert);
+  assert.deepEqual((await db.doc('data/users/lokal/ideen').get()).data(), wert);
+  await assert.rejects(() => db.doc('data/users/lokal/ideen').set({ ideen: 'x' }));
+});

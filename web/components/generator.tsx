@@ -1,17 +1,26 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, ZIELE, angebotListe, kontaktStichwort, serienListe, type Einstellungen, type Laenge, type Ton } from '@/lib/post-logic';
+import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, ZIELE, angebotListe, kontaktStichwort, serienListe, type Einstellungen, type Idee, type Laenge, type Ton } from '@/lib/post-logic';
+import { datumText } from '@/lib/entwurf-kurz';
+import { ideeVerwenden } from '@/app/(app)/aktionen';
+import { Diktat, DiktatHinweis } from './diktat';
 import { ruf, type ApiFehler } from '@/lib/api';
 import { Chips, Schritte } from './auswahl';
 import { Status } from './status';
 import { Ergebnis, type EntwurfAnsicht } from './ergebnis';
 
-export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
+type WochenEntwurf = { id: string; titel: string; geplant: string | null };
+
+export function Generator({ vorgaben, ideen = [], idee = null, woche = [] }: { vorgaben: Einstellungen; ideen?: Idee[]; idee?: Idee | null; woche?: WochenEntwurf[] }) {
   const router = useRouter();
   const [schritt, setSchritt] = useState<1 | 2 | 3>(1);
-  const [stichworte, setStichworte] = useState('');
+  const [stichworte, setStichworte] = useState(idee?.text ?? '');
+  const [ideeId, setIdeeId] = useState<string | null>(idee?.id ?? null);
+  const [hinweis, setHinweis] = useState<string | null>(null);
+  const [wochenListe, setWochenListe] = useState<WochenEntwurf[]>(woche);
+  const autopilotGestartet = useRef(false);
   const [ton, setTon] = useState<Ton>(vorgaben.ton);
   const [laenge, setLaenge] = useState<Laenge>(vorgaben.laenge);
   const [branche, setBranche] = useState(BRANCHEN[0]);
@@ -49,8 +58,30 @@ export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
     setLaeuft(null);
     if (!r.ok) { setFehler(r.fehler); return; }
     setEntwurf({ ...r.daten, quelle: null }); setSchritt(3);
+    if (ideeId && !notizModus) { await ideeVerwenden(ideeId); setIdeeId(null); }
     router.refresh();
   }
+
+  async function wochenstart(automatisch: boolean) {
+    setLaeuft('Wochenstart: Claude schreibt zwei Entwürfe für diese Woche'); setFehler(null); setHinweis(null);
+    const r = await ruf<{ entwuerfe: WochenEntwurf[]; schon: boolean }>('/api/ai/wochenstart', { branche });
+    setLaeuft(null);
+    if (!r.ok) { setFehler(r.fehler); return; }
+    if (r.daten.schon) { router.refresh(); return; }
+    setWochenListe(r.daten.entwuerfe);
+    const geplant = r.daten.entwuerfe.filter((d) => d.geplant).map((d) => datumText(d.geplant!));
+    setHinweis(`${automatisch ? 'Wochenstart: ' : ''}${r.daten.entwuerfe.length === 1 ? 'Ein Entwurf liegt' : `${r.daten.entwuerfe.length} Entwürfe liegen`} bereit${geplant.length ? `, eingeplant am ${geplant.join(' und ')}` : ''}. Lies sie vor dem Posten durch.`);
+    router.refresh();
+  }
+
+  // Der Autopilot läuft beim ersten Öffnen einer neuen Woche, wenn die Firma ihn eingeschaltet hat
+  useEffect(() => {
+    if (vorgaben.autopilot !== 'an' || woche.length || autopilotGestartet.current) return;
+    autopilotGestartet.current = true;
+    const t = setTimeout(() => { void wochenstart(true); }, 300);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function neu() {
     setEntwurf(null); setStichworte(''); setNotiz(''); setFragen([]); setSchritt(1); setFehler(null);
@@ -90,6 +121,7 @@ export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
         <h1>Worüber willst du posten?</h1>
         <p className="lead">{notizModus ? 'Aus einem gelösten Ticket wird eine Geschichte, von der andere etwas haben.' : 'Zwei, drei Stichworte reichen. Den Rest fragt dich das Tool.'}</p>
       </div>
+      <div className="neu"><div className="neu-haupt">
       <div className="panel">
       <Chips titel="Grundlage" optionen={['Stichworte', 'Ticket oder Notiz'] as const} wert={art} waehle={setArt} />
       {notizModus ? (
@@ -98,13 +130,17 @@ export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
             <label htmlFor="notiz">Ticket, Störungsnotiz oder Changelog</label>
             <textarea id="notiz" rows={7} maxLength={MAX_INPUT} value={notiz} placeholder="Einfach einfügen, so wie es im Ticketsystem steht" onChange={(e) => setNotiz(e.target.value)} />
           </div>
+          <Diktat wert={notiz} setze={setNotiz} englisch={vorgaben.sprache === 'Englisch'} meldung={setHinweis} />
           <p className="dim">Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt, falls doch etwas durchrutscht.</p>
         </>
       ) : (
-        <div className="field">
-          <label htmlFor="stich">Deine Stichworte</label>
-          <textarea id="stich" rows={3} maxLength={MAX_INPUT} value={stichworte} placeholder="z. B. Citrix-Migration am Wochenende, Montag lief alles" onChange={(e) => setStichworte(e.target.value)} />
-        </div>
+        <>
+          <div className="field">
+            <label htmlFor="stich">Deine Stichworte</label>
+            <textarea id="stich" rows={3} maxLength={MAX_INPUT} value={stichworte} placeholder="z. B. Citrix-Migration am Wochenende, Montag lief alles" onChange={(e) => setStichworte(e.target.value)} />
+          </div>
+          <div className="row"><Diktat wert={stichworte} setze={setStichworte} englisch={vorgaben.sprache === 'Englisch'} meldung={setHinweis} /><DiktatHinweis /></div>
+        </>
       )}
       <div className="trenner" />
       <div className="split">
@@ -145,12 +181,52 @@ export function Generator({ vorgaben }: { vorgaben: Einstellungen }) {
         </select>
       </div>
       </div>
-      <Status laeuft={laeuft} fehler={fehler} />
+      <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
       <div className="row">
         {notizModus
           ? <button type="button" className="btn primary" disabled={!!laeuft} onClick={schreiben}>Drei Varianten schreiben</button>
           : <button type="button" className="btn primary" disabled={!!laeuft} onClick={rueckfragen}>Weiter zu den Rückfragen</button>}
         <Link className="btn" href="/themen">Keine Idee? Aktuelle Themen ansehen</Link>
+      </div>
+      </div>
+      <aside className="neu-seite" aria-label="Ideen und Wochenstart">
+        {ideen.length > 0 && !notizModus && (
+          <div className="card">
+            <h2>Aus deiner Ideen-Box</h2>
+            <ul className="zuletzt">
+              {ideen.map((i) => (
+                <li key={i.id}><button type="button" onClick={() => { setStichworte(i.text); setIdeeId(i.id); setArt('Stichworte'); }}><span>{i.text}</span><small>nehmen</small></button></li>
+              ))}
+            </ul>
+            <Link className="linkknopf" href="/ideen">Alle Ideen ansehen</Link>
+          </div>
+        )}
+        <div className="card">
+          <h2>Wochenstart</h2>
+          {wochenListe.length ? (
+            <>
+              <p className="small">Für diese Woche liegen bereit:</p>
+              <ul className="zuletzt">{wochenListe.map((d) => <li key={d.id}><Link href={`/entwuerfe/${d.id}`}><span>{d.titel || 'Ohne Titel'}</span><small>{d.geplant ? datumText(d.geplant) : 'ohne Termin'}</small></Link></li>)}</ul>
+            </>
+          ) : (
+            <>
+              <p className="small">Zwei Entwürfe für diese Woche, aus deiner Ideen-Box und aktuellen Themen, gleich eingeplant.{vorgaben.autopilot === 'an' ? '' : ' Unter «Einstellungen» kann euer Verwalter das jede Woche automatisch einschalten.'}</p>
+              <button type="button" className="btn outline small" style={{ alignSelf: 'flex-start' }} disabled={!!laeuft} onClick={() => wochenstart(false)}>Zwei Entwürfe vorbereiten</button>
+            </>
+          )}
+        </div>
+        {!notizModus && (
+          <div className="card">
+            <h2>Gute Stichworte</h2>
+            <ul className="tipps">
+              <li><strong>Was ist passiert?</strong> Ein Projekt, ein Fehler, eine Frage vom Kunden.</li>
+              <li><strong>Was war überraschend?</strong> Daran bleiben Leser hängen.</li>
+              <li><strong>Wem hilft es?</strong> Zum Beispiel IT-Leitern oder Kollegen im Support.</li>
+            </ul>
+            <p className="dim">Zahlen und Namen gibst du selbst vor. Das Tool soll keine erfinden.</p>
+          </div>
+        )}
+      </aside>
       </div>
     </div>
   );

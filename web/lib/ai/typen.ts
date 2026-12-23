@@ -15,6 +15,7 @@ export interface NeuerEntwurf {
   titel: string; ton: string; varianten: Variante[]; pruefen: string[];
   quelle: { titel: string; url: string | null } | null;
   serie?: { name: string; nr: number } | null; angebot?: string | null; ausNotiz?: boolean;
+  saeule?: string | null; autopilot?: string | null; geplant?: string | null;
 }
 export interface GespeicherterEntwurf extends NeuerEntwurf { id: string; ueberarbeitungen: number; ergebnis?: Ergebnis | null }
 
@@ -60,6 +61,14 @@ export interface Daten {
   schluesselEntfernen(): Promise<void>;
   limitSetzen(limit: number): Promise<void>;
   kostenrahmenSetzen(budgetUsd: number, hilfenProTag: number): Promise<void>;
+  /** Eigene Ideen aus der Ideen-Box, die noch keinen Post ergeben haben. */
+  offeneIdeen(): Promise<{ id: string; text: string; erstellt: string; verwendet?: string | null }[]>;
+  ideeVerwendet(id: string, tag: string): Promise<void>;
+  /** Wie viele eigene Entwürfe der Autopilot in dieser Woche schon geschrieben hat. */
+  autopilotEntwuerfe(woche: string): Promise<number>;
+  /** Tage, an denen schon ein eigener, noch nicht geposteter Entwurf geplant ist. */
+  geplanteTage(): Promise<string[]>;
+  boostSpeichern(id: string, ideen: string[]): Promise<void>;
 }
 
 /** Wie gründlich Claude nachdenkt. Das Denken zählt zu den Ausgabe-Tokens und damit zu maxTokens. */

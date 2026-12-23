@@ -85,3 +85,13 @@ test('die Gründlichkeit gilt für alle Geräte und nimmt nur bekannte Stufen an
     for (const w of [null, {}, { gruendlichkeit: 'max' }, { gruendlichkeit: 5 }, { gruendlichkeit: 'Hoch', mehr: 'x' }]) assert.equal((await ruf(a, 'PUT', 'einstellungen/ki', w)).status, 400, JSON.stringify(w));
   } finally { await s.stopp(); }
 }));
+
+test('die Ideen-Box liegt auf dem Server und nimmt nur gültige Ideen an', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a, b] = s.adressen;
+  const pfad = 'data/users/lokal/ideen';
+  assert.equal((await ruf(a, 'PUT', pfad, { ideen: [{ id: 'i1', text: 'MFA nach Handywechsel', erstellt: '2026-12-23' }] })).status, 200);
+  assert.deepEqual((await ruf(b, 'GET', pfad)).json.wert.ideen.map((i) => i.text), ['MFA nach Handywechsel']);
+  assert.equal((await ruf(a, 'PUT', pfad, { ideen: [{ id: 'i1', text: 5 }] })).status, 400);
+  await s.stopp();
+}));
