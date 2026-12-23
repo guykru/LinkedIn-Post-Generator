@@ -38,7 +38,9 @@ let zustand: {
   budgetErreicht: boolean; budget: number;
   kostenrahmen: { budget: number; hilfenProTag: number } | null;
   themenSchloesser: string[]; themenSpeichernScheitert: boolean; kiQuellen: string[];
-  kiAntwort: string | Error;
+  kiAntwort: string | Error | ((prompt: string) => string);
+  ideen: { id: string; text: string; erstellt: string; verwendet?: string | null }[];
+  boost: Map<string, string[]>;
   gespeicherterSchluessel: { chiffre: string; endung: string; themenSchloss: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
   einstellungen: Record<string, unknown>;
@@ -110,6 +112,11 @@ function umfeld(): Umfeld {
     schluesselSetzen: async (chiffre, endung, themenSchloss) => { zustand.gespeicherterSchluessel = { chiffre, endung, themenSchloss }; },
     schluesselEntfernen: async () => { zustand.gespeicherterSchluessel = null; },
     limitSetzen: async (n) => { zustand.limit = n; },
+    offeneIdeen: async () => zustand.ideen.filter((i) => !i.verwendet),
+    ideeVerwendet: async (id, tag) => { const i = zustand.ideen.find((x) => x.id === id); if (i) i.verwendet = tag; },
+    autopilotEntwuerfe: async (woche) => zustand.entwuerfe.filter((e) => e.autopilot === woche).length,
+    geplanteTage: async () => zustand.entwuerfe.map((e) => e.geplant).filter((g): g is string => !!g),
+    boostSpeichern: async (id, ideen) => { zustand.boost.set(id, ideen); },
   };
   const dazu = (v: Verbrauch, x: Verbrauch) => { v.eingabe += x.eingabe; v.ausgabe += x.ausgabe; v.suchen += x.suchen; };
   const ki = (schluessel: string): Ki => ({
@@ -119,14 +126,14 @@ function umfeld(): Umfeld {
       zustand.waehrendKi?.();
       if (zustand.kiAntwort instanceof Error) { dazu(verbrauch, zustand.fehlerVerbrauch); throw zustand.kiAntwort; }
       dazu(verbrauch, { ...zustand.kiVerbrauch, suchen: websuche ? 2 : 0 });
-      return zustand.kiAntwort;
+      return typeof zustand.kiAntwort === 'function' ? zustand.kiAntwort(prompt) : zustand.kiAntwort;
     },
     strom: async function* ({ prompt, stufe, maxTokens, verbrauch }) {
       zustand.kiAufrufe.push({ prompt, schluessel, stufe, maxTokens });
       if (zustand.kiAntwort instanceof Error) { dazu(verbrauch, zustand.fehlerVerbrauch); throw zustand.kiAntwort; }
       let fertig = false;
       try {
-        for (const teil of zustand.kiAntwort.match(/[\s\S]{1,5}/g) ?? []) yield teil;
+        for (const teil of String(zustand.kiAntwort).match(/[\s\S]{1,5}/g) ?? []) yield teil;
         fertig = true;
       } finally {
         dazu(verbrauch, fertig ? zustand.kiVerbrauch : zustand.abbruchVerbrauch);
@@ -148,7 +155,7 @@ beforeEach(() => {
     posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
     hilfen: 0, hilfenLimit: 40,
     kiVerbrauch: { eingabe: 2000, ausgabe: 1000, suchen: 0 }, fehlerVerbrauch: { eingabe: 0, ausgabe: 0, suchen: 0 }, abbruchVerbrauch: { eingabe: 2000, ausgabe: 5, suchen: 0 },
-    waehrendKi: null, kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false, kiQuellen: ['https://example.com/'],
+    waehrendKi: null, ideen: [], boost: new Map(), kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false, kiQuellen: ['https://example.com/'],
   };
 });
 
@@ -711,4 +718,68 @@ test('K3: lässt die Datenbank das Speichern der Themen nicht zu, kommt die gefu
   const r = await ablauf.themen(umfeld(), { branche: 'IT und Infrastruktur' });
   expect(r.status).toBe(200);
   expect((r.body as { themen: { titel: string }[] }).themen[0].titel).toBe('Gefunden');
+});
+
+// ---------- Funktionen vom 23.12.2026 ----------
+test('der Post-Entwurf bekommt seine Themensäule, mit Angebot immer «Angebot»', async () => {
+  zustand.kiAntwort = JSON.stringify({ ...JSON.parse(DREI), saeule: 'Hinter den Kulissen' });
+  const r = await ablauf.post(umfeld(), eingabe);
+  expect(r.body).toMatchObject({ saeule: 'Hinter den Kulissen' });
+  expect(zustand.entwuerfe[0].saeule).toBe('Hinter den Kulissen');
+  zustand.einstellungen = { angebote: 'Checkliste' };
+  await ablauf.post(umfeld(), { ...eingabe, ziel: 'Anfragen gewinnen', angebot: 'Checkliste' });
+  expect(zustand.entwuerfe[1].saeule).toBe('Angebot');
+  // Der Autopilot lässt sich nicht von aussen setzen
+  await ablauf.post(umfeld(), { ...eingabe, autopilot: '2026-12-14', geplant: '2026-12-15' });
+  expect(zustand.entwuerfe[2]).toMatchObject({ autopilot: null, geplant: null });
+});
+
+test('Kollegen-Boost: vier Ideen ohne Eszett, gespeichert am Entwurf, zählt als Hilfsaufruf', async () => {
+  await ablauf.post(umfeld(), eingabe);
+  zustand.kiAntwort = JSON.stringify({ ideen: ['Wie gross war der Aufwand?', 'Bei uns war es [eure Erfahrung].', 'c', 'd', 'e'] });
+  const r = await ablauf.boost(umfeld(), { entwurfId: 'e1', variante: 0 });
+  expect(r.status).toBe(200);
+  expect((r.body as { ideen: string[] }).ideen).toEqual(['Wie gross war der Aufwand?', 'Bei uns war es [eure Erfahrung].', 'c', 'd']);
+  expect(zustand.boost.get('e1')).toHaveLength(4);
+  expect(zustand.hilfen).toBe(1);
+  expect(zustand.kiAufrufe.at(-1)!.prompt).toContain('Erfinde keine');
+  expect((await ablauf.boost(umfeld(), { entwurfId: 'fremd', variante: 0 })).status).toBe(404);
+});
+
+test('Wochenstart: zwei Entwürfe aus offenen Ideen, eingeplant und als verwendet markiert, nur einmal pro Woche', async () => {
+  zustand.ideen = [{ id: 'i1', text: 'MFA nach Handywechsel', erstellt: '2026-12-10' }, { id: 'i2', text: 'Updates nie am Freitag', erstellt: '2026-12-11' }];
+  const r = await ablauf.wochenstart(umfeld(), {});
+  expect(r.status).toBe(200);
+  const body = r.body as { entwuerfe: { id: string; geplant: string | null }[]; schon: boolean };
+  expect(body.entwuerfe).toHaveLength(2);
+  // 18.12.2026 ist ein Freitag: die nächsten guten Tage sind Dienstag und Mittwoch
+  expect(body.entwuerfe.map((e) => e.geplant)).toEqual(['2026-12-22', '2026-12-23']);
+  expect(zustand.entwuerfe.map((e) => e.autopilot)).toEqual(['2026-12-14', '2026-12-14']);
+  expect(zustand.ideen.every((i) => i.verwendet === '2026-12-18')).toBe(true);
+  expect(zustand.posts).toBe(2);
+  expect(zustand.kiAufrufe.every((a) => !a.websuche)).toBe(true);
+  const nochmal = await ablauf.wochenstart(umfeld(), {});
+  expect(nochmal.body).toMatchObject({ schon: true });
+  expect(zustand.posts).toBe(2);
+});
+
+test('Wochenstart ohne Ideen sucht zuerst die Themen der Woche und schreibt dazu', async () => {
+  zustand.kiAntwort = (prompt) => (prompt.includes('"varianten"') ? DREI
+    : JSON.stringify({ themen: [{ rubrik: 'Sicherheit', titel: 'Neue Lücke', warum: 'betrifft viele', quelle_titel: 'Quelle', quelle_url: 'https://example.com/' }] }));
+  const r = await ablauf.wochenstart(umfeld(), {});
+  expect(r.status).toBe(200);
+  expect((r.body as { entwuerfe: unknown[] }).entwuerfe).toHaveLength(1);
+  expect(zustand.kiAufrufe[0].websuche).toBe(true);
+  expect(zustand.entwuerfe[0].quelle).toEqual({ titel: 'Quelle', url: 'https://example.com/' });
+});
+
+test('Wochenstart hält das Monatslimit ein', async () => {
+  zustand.ideen = [{ id: 'i1', text: 'eins', erstellt: '2026-12-10' }, { id: 'i2', text: 'zwei', erstellt: '2026-12-11' }];
+  zustand.limit = 1;
+  const r = await ablauf.wochenstart(umfeld(), {});
+  expect((r.body as { entwuerfe: unknown[] }).entwuerfe).toHaveLength(1);
+  expect(zustand.ideen.filter((i) => i.verwendet)).toHaveLength(1);
+  zustand.entwuerfe = [];
+  zustand.limit = 0;
+  expect((await ablauf.wochenstart(umfeld(), {})).status).toBe(402);
 });

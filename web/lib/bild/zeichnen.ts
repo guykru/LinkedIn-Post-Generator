@@ -1,6 +1,6 @@
 // Bild zum Post (1200×1200) und Karussell-Folien (1080×1350). Aus dem Prototyp übernommen.
 // Farben, Schrift und Platz des Logos kommen aus der Bildvorlage der Firma, die Vorgabe ist der flexunite-Look.
-import { schriftfarbeAuf, wrapText, type Einstellungen, type Folie } from '@/lib/post-logic';
+import { fotoAusschnitt, schriftfarbeAuf, wrapText, type Einstellungen, type Folie } from '@/lib/post-logic';
 
 const BILD = { size: 1200, pad: 96 };
 export const FOLIE = { w: 1080, h: 1350, pad: 88 };
@@ -65,13 +65,21 @@ function serienZeile(ctx: CanvasRenderingContext2D, v: V, serie: NonNullable<Ser
   ctx.fillText(`${serie.name}, Folge ${serie.nr}`, x + size * 1.15, y);
 }
 
-export async function zeichneBild(canvas: HTMLCanvasElement, zeile: string, e: Bildvorgaben, serie?: Serie): Promise<void> {
+/** foto: eigenes Foto als Grund, quadratisch aus der Mitte, abgedunkelt in der Grundfarbe */
+export async function zeichneBild(canvas: HTMLCanvasElement, zeile: string, e: Bildvorgaben, serie?: Serie, foto?: ImageBitmap | null): Promise<void> {
   const S = BILD.size, P = BILD.pad; const v = vorlage(e);
   await schriftenLaden(v, ['900 96px', '800 56px']);
   canvas.width = S; canvas.height = S;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   grund(ctx, v, S, S, 0.55, 0.5);
+  const aus = foto ? fotoAusschnitt(foto.width, foto.height) : null;
+  if (foto && aus) {
+    ctx.drawImage(foto, aus.sx, aus.sy, aus.sw, aus.sh, 0, 0, S, S);
+    const g = ctx.createLinearGradient(0, 0, 0, S);
+    g.addColorStop(0, v.bg + 'B3'); g.addColorStop(0.5, v.bg + '99'); g.addColorStop(1, v.bg + 'E6');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+  }
   zeichneLogo(ctx, v.rechts ? S - P : P, v.unten ? S - P : P + 50, 60, v, v.rechts);
   // Schlagzeile: grösste Schrift, mit der sie in höchstens sechs Zeilen passt
   let size = 112; let lines: string[] = [];

@@ -21,8 +21,9 @@ export interface Einstellungen {
   sprache: string; anrede: string; verboten: string; lieblinge: string;
   bildAkzent: string; bildGrund: string; bildLogo: string; bildSchrift: string;
   serien: string; angebote: string; kontaktweg: string; kontaktStichwort: string; kontaktAdresse: string;
+  autopilot: 'aus' | 'an';
 }
-export interface Ergebnis { variante: number; reaktionen: number; kommentare: number; aufrufe: number }
+export interface Ergebnis { variante: number; reaktionen: number; kommentare: number; aufrufe: number; interaktionen?: number }
 export interface Fund { grund: string; stelle: string }
 
 export const MAX_INPUT: number = L.MAX_INPUT;
@@ -65,7 +66,7 @@ export interface PostEingabe {
   einstellungen?: E; notiz?: string; serie?: { name: string; nr: number } | null; beispiele?: string[]; ziel?: string; angebot?: string;
 }
 export const buildPostPrompt = L.buildPostPrompt as (e: PostEingabe) => string;
-export const parseVariants = L.parseVariants as (value: unknown) => { varianten: Variante[]; pruefen: string[] };
+export const parseVariants = L.parseVariants as (value: unknown) => { varianten: Variante[]; pruefen: string[]; saeule: Saeule };
 export const THEMENGEBIETE: string[] = L.THEMENGEBIETE;
 export const FOKUS_MAX: number = L.FOKUS_MAX;
 export const normFokus = L.normFokus as (text: unknown) => string;
@@ -111,3 +112,29 @@ export const parseReplies = L.parseReplies as (value: unknown) => { antworten: {
 export const wirkung = L.wirkung as (ergebnis: Partial<Ergebnis> | null | undefined) => number;
 export const besteBeispiele = L.besteBeispiele as (entwuerfe: unknown[], wieViele?: number) => string[];
 export const linkedinUrl = L.linkedinUrl as (text: unknown) => string;
+
+// ---------- Funktionen vom 23.12.2026 ----------
+export type Saeule = 'Fachwissen' | 'Hinter den Kulissen' | 'Persönlich' | 'Angebot';
+export const SAEULEN = L.SAEULEN as Saeule[];
+export const saeuleVon = L.saeuleVon as (d: { angebot?: string | null; saeule?: string | null } | null | undefined) => Saeule;
+export interface Mix { gesamt: number; anzahl: Record<Saeule, number>; hinweise: string[] }
+export const themenMix = L.themenMix as (entwuerfe: { geplant?: string | null; gepostet?: boolean; erstellt?: string; angebot?: string | null; saeule?: string | null }[]) => Mix;
+export const linkedinPostId = L.linkedinPostId as (url: unknown) => string | null;
+export const buildBoostPrompt = L.buildBoostPrompt as (a: { post: string; profil?: Profil | null; einstellungen?: E }) => string;
+export const parseBoost = L.parseBoost as (value: unknown) => string[];
+export const boostNachricht = L.boostNachricht as (url: string, ideen: string[]) => string;
+export const teamsTeilenUrl = L.teamsTeilenUrl as (href: string, text: string) => string;
+export const mitDiktat = L.mitDiktat as (alt: string, neu: string) => string;
+export interface Idee { id: string; text: string; erstellt: string; verwendet?: string | null }
+export const IDEE_MAX: number = L.IDEE_MAX;
+export const IDEEN_ANZAHL: number = L.IDEEN_ANZAHL;
+export const offeneIdeen = L.offeneIdeen as <T extends { erstellt: string; verwendet?: string | null }>(ideen: T[]) => T[];
+export interface Zahlen { id: string; url: string; datum: string; interaktionen: number; impressionen: number }
+export const leseXlsx = L.leseXlsx as (bytes: Uint8Array) => Promise<{ name: string; zeilen: string[][] }[]>;
+export const leseCsv = L.leseCsv as (text: string) => string[][];
+export const linkedinZahlen = L.linkedinZahlen as (tabellen: string[][][]) => Zahlen[];
+export const zahlenZuordnen = L.zahlenZuordnen as <T extends { id: string; varianten: unknown[]; linkedinUrl?: string | null; gepostet?: boolean; geplant?: string | null; ergebnis?: Partial<Ergebnis> | null }>(entwuerfe: T[], zahlen: Zahlen[]) => { zugeordnet: (T & { ergebnis: Ergebnis; linkedinUrl: string })[]; offen: number };
+export const fotoAusschnitt = L.fotoAusschnitt as (breite: number, hoehe: number) => { sx: number; sy: number; sw: number; sh: number } | null;
+export const wochenStart = L.wochenStart as (heute: string) => string;
+export const autopilotQuellen = L.autopilotQuellen as <I extends { erstellt: string; verwendet?: string | null }, T>(ideen: I[], themen: T[], wieViele: number) => ({ idee: I; thema?: undefined } | { thema: T; idee?: undefined })[];
+export const baueWochenIcs = L.baueWochenIcs as (heute: string, jetzt: string) => string;

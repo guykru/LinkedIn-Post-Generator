@@ -1,14 +1,34 @@
 'use client';
 import { useState } from 'react';
 import Link from 'next/link';
-import { baueIcs, gueltigerTermin, istGuterTag, kalenderWochen, naechsteTermine } from '@/lib/post-logic';
+import { SAEULEN, baueIcs, gueltigerTermin, istGuterTag, kalenderWochen, naechsteTermine, themenMix } from '@/lib/post-logic';
 import { datumText, type EntwurfKurz } from '@/lib/entwurf-kurz';
 import { entwurfGepostet, entwurfPlanen } from '@/app/(app)/aktionen';
 import { Status } from './status';
 
 const TAGE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
 
-export function Kalender({ entwuerfe, heute }: { entwuerfe: EntwurfKurz[]; heute: string }) {
+export type MixEintrag = { erstellt: string; geplant: string | null; gepostet: boolean; angebot: string | null; saeule: string | null };
+
+function MixKarte({ quelle }: { quelle: MixEintrag[] }) {
+  const mix = themenMix(quelle);
+  if (!mix.gesamt) return null;
+  const max = Math.max(...Object.values(mix.anzahl), 1);
+  return (
+    <div className="card mix">
+      <h2>Themen-Mix</h2>
+      <p className="small">{mix.gesamt === 1 ? 'Dein letzter Post' : `Deine letzten ${mix.gesamt} Posts`} mit Termin oder schon gepostet, nach Themensäule. Gut gemischt bleiben Leser dran.</p>
+      <ul className="mix-liste">
+        {SAEULEN.map((s) => (
+          <li key={s}><span>{s}</span><span className="balken" role="img" aria-label={`${mix.anzahl[s]} Posts`}><span style={{ width: `${Math.round((mix.anzahl[s] / max) * 100)}%` }} /></span><strong>{mix.anzahl[s]}</strong></li>
+        ))}
+      </ul>
+      {mix.hinweise.map((t) => <p key={t} className="notice">{t}</p>)}
+    </div>
+  );
+}
+
+export function Kalender({ entwuerfe, heute, mixQuelle = [] }: { entwuerfe: EntwurfKurz[]; heute: string; mixQuelle?: MixEintrag[] }) {
   const [liste, setListe] = useState(entwuerfe);
   const [hinweis, setHinweis] = useState<string | null>(null);
   const offen = liste.filter((d) => !d.gepostet);
@@ -65,6 +85,7 @@ export function Kalender({ entwuerfe, heute }: { entwuerfe: EntwurfKurz[]; heute
           </div>
         ))}
       </div>
+      <MixKarte quelle={mixQuelle} />
       <div className="row">
         <button type="button" className="btn" disabled={!geplant.length} onClick={ics}>Erinnerungen für Outlook herunterladen</button>
         <span className="dim">{geplant.length ? `${geplant.length} geplant` : 'Noch nichts geplant'}</span>

@@ -5,15 +5,17 @@ import { useRouter } from 'next/navigation';
 import {
   BILDZEILE_MAX, baueBilderPdf, bessereVorschlaege, bildzeileOderErsterSatz, findeKiMuster, findeVerbotene, findeVertrauliches, firmenAngaben, vertraulichHinweis,
   hookVon, kontaktStichwort, linkedinUrl, ohneEszett, safeUrl, type Einstellungen, type Folie, type Hook, type Variante,
+  SAEULEN, boostNachricht, linkedinPostId, saeuleVon, teamsTeilenUrl,
 } from '@/lib/post-logic';
 import { FOLIE, zeichneBild, zeichneFolie, type Serie } from '@/lib/bild/zeichnen';
 import { ruf, rufStrom, type ApiFehler } from '@/lib/api';
-import { bildzeileSpeichern, folienSpeichern, hookUebernehmen } from '@/app/(app)/aktionen';
+import { bildzeileSpeichern, folienSpeichern, hookUebernehmen, linkSpeichern, saeuleSpeichern } from '@/app/(app)/aktionen';
 import { Status } from './status';
 
 export interface EntwurfAnsicht {
   id: string; varianten: Variante[]; pruefen: string[]; quelle: { titel: string; url: string | null } | null;
   serie?: Serie; angebot?: string | null; ausNotiz?: boolean;
+  saeule?: string | null; linkedinUrl?: string | null; boost?: string[] | null;
 }
 
 const WUENSCHE = ['Kürzer', 'Lockerer', 'Fachlicher', 'Natürlicher', 'Mit Frage am Ende'];
@@ -49,6 +51,50 @@ function HookKarte({ k, satz, laeuft, nimm }: { k: Hook; satz: string; laeuft: b
           })}
         </ul>
       )}
+    </div>
+  );
+}
+
+function BoostKarte({ entwurf, nr, laeuft, setLaeuft, setFehler, setHinweis }: {
+  entwurf: EntwurfAnsicht; nr: number; laeuft: boolean; setLaeuft: (t: string | null) => void; setFehler: (f: ApiFehler | null) => void; setHinweis: (t: string | null) => void;
+}) {
+  const [link, setLink] = useState(entwurf.linkedinUrl ?? '');
+  const [gespeichert, setGespeichert] = useState(entwurf.linkedinUrl ?? '');
+  const [ideen, setIdeen] = useState<string[] | null>(entwurf.boost ?? null);
+  const gueltig = !!linkedinPostId(gespeichert);
+  async function linkWeg() {
+    if (link.trim() === gespeichert) return;
+    const r = await linkSpeichern(entwurf.id, link);
+    if (r.fehler) { setFehler({ fehler: 'eingabe', meldung: r.fehler }); return; }
+    setGespeichert(link.trim()); setFehler(null); setHinweis(r.ok ?? null);
+  }
+  async function sammeln() {
+    setLaeuft('Claude sammelt Ideen für Kommentare'); setFehler(null); setHinweis(null);
+    const r = await ruf<{ ideen: string[] }>('/api/ai/boost', { entwurfId: entwurf.id, variante: nr });
+    setLaeuft(null);
+    if (!r.ok) { setFehler(r.fehler); return; }
+    setIdeen(r.daten.ideen);
+  }
+  async function kopieren() {
+    try { await navigator.clipboard.writeText(boostNachricht(gespeichert, ideen ?? [])); setHinweis('Nachricht kopiert. Füg sie im Teams-Chat ein.'); }
+    catch { setFehler({ fehler: 'unbekannt', meldung: 'Kopieren ging hier nicht.' }); }
+  }
+  return (
+    <div className="card">
+      <h2>Kollegen-Boost</h2>
+      <p className="small">Kommentare in der ersten Stunde bringen einem Post die meiste Reichweite. Nach dem Posten schickst du den Kollegen den Link mit Ideen zum Kommentieren.</p>
+      <div className="field">
+        <label htmlFor="boost-link">Link zum Post auf LinkedIn</label>
+        <input type="url" id="boost-link" value={link} placeholder="https://www.linkedin.com/feed/update/…" onChange={(e) => setLink(e.target.value)} onBlur={linkWeg} />
+      </div>
+      {ideen && <ol className="boost">{ideen.map((t, i) => <li key={i}>{t}</li>)}</ol>}
+      <div className="row">
+        <button type="button" className="btn small" disabled={laeuft} onClick={sammeln}>{ideen ? 'Neue Ideen' : 'Ideen für Kommentare'}</button>
+        {ideen && gueltig && <a className="btn primary small" href={teamsTeilenUrl(gespeichert, boostNachricht(gespeichert, ideen))} target="_blank" rel="noopener noreferrer">In Teams teilen</a>}
+        {ideen && gueltig && <button type="button" className="btn small" onClick={kopieren}>Nachricht kopieren</button>}
+      </div>
+      {ideen && !gueltig && <p className="dim">Füg oben den Link zum Post ein, dann lässt sich die Nachricht in Teams teilen.</p>}
+      {ideen && <p className="dim">Die Ideen sind Anstösse. Echte Kommentare in eigenen Worten wirken, kopierte fallen auf. Was in eckigen Klammern steht, füllt jeder mit seiner eigenen Erfahrung.</p>}
     </div>
   );
 }
@@ -110,6 +156,8 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
   const [hinweis, setHinweis] = useState<string | null>(null);
   const [strom, setStrom] = useState<string | null>(null);
   const [bildUrl, setBildUrl] = useState<string>('');
+  const [foto, setFoto] = useState<ImageBitmap | null>(null);
+  const [saeule, setSaeule] = useState<string>(saeuleVon(entwurf));
   const canvas = useRef<HTMLCanvasElement>(null);
   const post = useRef<HTMLParagraphElement>(null);
   const v = varianten[nr] ?? varianten[0];
@@ -124,9 +172,16 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
     let aktuell = true;
     const c = canvas.current;
     if (!c) return;
-    zeichneBild(c, v.bildzeile || '', vorgaben, entwurf.serie).then(() => { if (aktuell) { try { setBildUrl(c.toDataURL('image/png')); } catch { setBildUrl(''); } } });
+    zeichneBild(c, v.bildzeile || '', vorgaben, entwurf.serie, foto).then(() => { if (aktuell) { try { setBildUrl(c.toDataURL('image/png')); } catch { setBildUrl(''); } } });
     return () => { aktuell = false; };
-  }, [v.bildzeile, vorgaben, entwurf.serie]);
+  }, [v.bildzeile, vorgaben, entwurf.serie, foto]);
+
+  async function fotoWaehlen(datei: File | undefined) {
+    if (!datei) return;
+    if (!datei.type.startsWith('image/')) { setFehler({ fehler: 'eingabe', meldung: 'Das ist kein Bild. Nimm ein Foto im Format JPG oder PNG.' }); return; }
+    try { setFoto(await createImageBitmap(datei)); setFehler(null); setHinweis('Foto gesetzt. Es bleibt nur bis zum Neuladen, das fertige Bild lädst du herunter.'); }
+    catch { setFehler({ fehler: 'eingabe', meldung: 'Das Foto liess sich nicht öffnen.' }); }
+  }
 
   async function kopieren() {
     setFehler(null);
@@ -224,9 +279,15 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
               <input type="text" id="bildzeile" value={v.bildzeile || ''} maxLength={BILDZEILE_MAX}
                 onChange={(e) => bildzeile(e.target.value)} onBlur={() => { void bildzeileSpeichern(entwurf.id, nr, v.bildzeile || ''); }} />
             </div>
-            {bildUrl
-              ? <a className="btn outline small" style={{ alignSelf: 'flex-start' }} href={bildUrl} download="linkedin-post-bild.png">Bild herunterladen</a>
-              : <p className="dim">Klick mit der rechten Maustaste auf das Bild und wähl «Bild speichern unter».</p>}
+            <div className="row">
+              {bildUrl
+                ? <a className="btn outline small" href={bildUrl} download="linkedin-post-bild.png">Bild herunterladen</a>
+                : <p className="dim">Klick mit der rechten Maustaste auf das Bild und wähl «Bild speichern unter».</p>}
+              <label className="btn small datei">{foto ? 'Anderes Foto' : 'Eigenes Foto als Hintergrund'}
+                <input type="file" accept="image/*" className="versteckt" onChange={(e) => fotoWaehlen(e.target.files?.[0])} /></label>
+              {foto && <button type="button" className="btn small" onClick={() => setFoto(null)}>Foto entfernen</button>}
+            </div>
+            <p className="dim">Echte Fotos vom Team oder vom Einsatz wirken auf LinkedIn oft stärker als Grafiken. Zeig keine Kunden, Bildschirme mit Daten oder Personen ohne deren Einverständnis.</p>
           </div>
           {v.folien && (
             <FolienKarte folien={v.folien} vorgaben={vorgaben} serie={entwurf.serie} laeuft={!!laeuft} setHinweis={setHinweis} setFehler={setFehler}
@@ -252,6 +313,15 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
             {gesperrt.length > 0 && <p className="notice">Im Text stehen Wörter, die ihr nicht verwenden wollt: {gesperrt.join(', ')}.</p>}
             {quelleUrl && <p className="small">Quelle: <a href={quelleUrl} target="_blank" rel="noopener noreferrer">{entwurf.quelle?.titel || quelleUrl}</a></p>}
           </div>
+          <BoostKarte entwurf={entwurf} nr={nr} laeuft={!!laeuft} setLaeuft={setLaeuft} setFehler={setFehler} setHinweis={setHinweis} />
+          {!entwurf.angebot && (
+            <div className="field" style={{ maxWidth: 420 }}>
+              <label htmlFor="saeule">Themensäule</label>
+              <select id="saeule" value={saeule} onChange={(e) => { setSaeule(e.target.value); void saeuleSpeichern(entwurf.id, e.target.value); }}>
+                {SAEULEN.slice(0, 3).map((s) => <option key={s}>{s}</option>)}
+              </select>
+            </div>
+          )}
           {entwurf.angebot && (
             <div className="card">
               <h2>Wenn sich jemand meldet</h2>

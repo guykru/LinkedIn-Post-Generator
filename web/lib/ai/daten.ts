@@ -44,7 +44,7 @@ export async function supabaseDaten(): Promise<Daten> {
     async entwurfSpeichern(e, buchung) {
       return pruefe(await db.rpc('entwurf_speichern', {
         p_buchung: buchung, p_titel: e.titel, p_ton: e.ton, p_varianten: e.varianten, p_pruefen: e.pruefen, p_quelle: e.quelle,
-        p_extra: { serie: e.serie ?? null, angebot: e.angebot ?? null, aus_notiz: !!e.ausNotiz },
+        p_extra: { serie: e.serie ?? null, angebot: e.angebot ?? null, aus_notiz: !!e.ausNotiz, saeule: e.saeule ?? null, autopilot: e.autopilot ?? null, geplant: e.geplant ?? null },
       })) as string;
     },
     async entwurfLaden(id) {
@@ -93,6 +93,25 @@ export async function supabaseDaten(): Promise<Daten> {
     },
     async kostenrahmenSetzen(budgetUsd, hilfenProTag) {
       pruefe(await db.rpc('kostenrahmen_setzen', { p_budget: budgetUsd, p_hilfen: hilfenProTag }));
+    },
+    async offeneIdeen() {
+      const z = pruefe(await db.from('ideen').select('id, text, erstellt, verwendet').is('verwendet', null).order('erstellt', { ascending: true }).limit(20));
+      return (z ?? []) as { id: string; text: string; erstellt: string }[];
+    },
+    async ideeVerwendet(id, tag) {
+      pruefe(await db.from('ideen').update({ verwendet: tag }).eq('id', id));
+    },
+    async autopilotEntwuerfe(woche) {
+      const r = await db.from('entwuerfe').select('id', { count: 'exact', head: true }).eq('user_id', user?.id ?? '').eq('autopilot', woche);
+      if (r.error) throw new Error('Datenbankabfrage fehlgeschlagen');
+      return r.count ?? 0;
+    },
+    async geplanteTage() {
+      const z = pruefe(await db.from('entwuerfe').select('geplant').eq('user_id', user?.id ?? '').eq('gepostet', false).not('geplant', 'is', null).limit(200));
+      return ((z ?? []) as { geplant: string }[]).map((x) => x.geplant);
+    },
+    async boostSpeichern(id, ideen) {
+      pruefe(await db.from('entwuerfe').update({ boost: ideen }).eq('id', id));
     },
   };
 }

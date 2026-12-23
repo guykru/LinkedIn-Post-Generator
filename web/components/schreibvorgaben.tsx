@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import { BILD_SCHRIFTEN, EMOJIS, KONTAKTWEGE, LAENGEN, LOGO_POSITIONEN, SPRACHEN, ANREDEN, TOENE, normEinstellungen, type Einstellungen } from '@/lib/post-logic';
+import { baueWochenIcs, BILD_SCHRIFTEN, EMOJIS, KONTAKTWEGE, LAENGEN, LOGO_POSITIONEN, SPRACHEN, ANREDEN, TOENE, normEinstellungen, type Einstellungen } from '@/lib/post-logic';
 import { einstellungenSpeichern } from '@/app/(app)/aktionen';
 import { Chips } from './auswahl';
 import { Status } from './status';
@@ -25,6 +25,13 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
     // Zeigen, was wirklich gespeichert ist: Der Server kürzt und bereinigt wie normEinstellungen
     setE(normEinstellungen(e));
     setHinweis(r.ok ?? null);
+  }
+  function wochenIcs() {
+    const heute = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    const url = URL.createObjectURL(new Blob([baueWochenIcs(heute, new Date().toISOString())], { type: 'text/calendar' }));
+    const a = document.createElement('a'); a.href = url; a.download = 'linkedin-wochenstart.ics'; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setHinweis('Kalenderdatei gespeichert. Öffne sie, dann erinnert Outlook dich jeden Montag um 8 Uhr an deine LinkedIn-Woche.');
   }
   const text = (id: string, label: string, k: keyof Einstellungen, platz: string, hilfe?: string, max = 200) => (
     <div className="field">
@@ -99,6 +106,17 @@ export function Schreibvorgaben({ werte, verwalter }: { werte: Einstellungen; ve
       </div>
       <Chips titel="Platz des Logos" optionen={LOGO_POSITIONEN} wert={e.bildLogo} waehle={(o) => setze('bildLogo', o)} gesperrt={gesperrt} />
       <Chips titel="Schrift" optionen={BILD_SCHRIFTEN} wert={e.bildSchrift} waehle={(o) => setze('bildSchrift', o)} gesperrt={gesperrt} />
+      <div className="trenner" style={TRENNER} />
+      <div>
+        <h2>Wochenstart-Autopilot</h2>
+        <p className="small">Beim ersten Öffnen der App in einer neuen Woche schreibt Claude jeder Person zwei Entwürfe, zuerst aus ihrer Ideen-Box, sonst aus den Themen der Woche, und plant sie auf die nächsten guten Tage ein. Veröffentlicht wird nichts. Jeder Entwurf zählt als Post gegen das Monatslimit der Person.</p>
+      </div>
+      <div className="chips" role="group" aria-label="Wochenstart-Autopilot">
+        {([['aus', 'Aus, nur von Hand'], ['an', 'Jede Woche automatisch']] as const).map(([w, t]) => (
+          <button key={w} type="button" className="chip" aria-pressed={e.autopilot === w} disabled={gesperrt} onClick={() => setze('autopilot', w)}>{t}</button>
+        ))}
+      </div>
+      <button type="button" className="btn small" style={{ alignSelf: 'flex-start' }} onClick={wochenIcs}>Montags-Erinnerung für Outlook</button>
       <Status laeuft={laeuft} fehler={fehler} hinweis={hinweis} />
       {verwalter && <div className="row"><button type="button" className="btn primary small" disabled={!!laeuft} onClick={speichern}>Einstellungen speichern</button></div>}
     </>
