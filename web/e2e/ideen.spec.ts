@@ -130,6 +130,32 @@ test('Wochenstart-Autopilot: beim ersten Öffnen der Woche zwei Entwürfe aus de
   await page.reload();
   await expect(page.getByText('Für diese Woche liegen bereit:')).toBeVisible();
   expect((await lies(request)).kiAufrufe).toBe(aufrufe);
+  // Auch wer beide Entwürfe löscht, bekommt sie nicht ungefragt noch einmal
+  for (const e of z.entwurfListe) await request.delete(`${FAKE}/rest/v1/entwuerfe?id=eq.${e.id}`);
+  await Promise.all([page.waitForResponse('**/api/ai/wochenstart'), page.reload()]);
+  await expect(page.getByRole('button', { name: 'Zwei Entwürfe vorbereiten' })).toBeEnabled();
+  expect((await lies(request)).kiAufrufe).toBe(aufrufe);
+});
+
+test('auch die neueste von vielen Ideen öffnet sich, und ein ganz anderer Text verbraucht sie nicht', async ({ page, context, request }) => {
+  const ideen = Array.from({ length: 25 }, (_, n) => ({ text: `Idee Nummer ${n + 1}`, erstellt: `2026-12-${String(n + 1).padStart(2, '0')}T10:00:00Z` }));
+  await zustand(request, { ...mitSchluessel(), ideen });
+  await anmelden(context);
+  await page.goto('/?idee=66666666-6666-4666-8666-000000000025');
+  await expect(page.getByLabel('Deine Stichworte')).toHaveValue('Idee Nummer 25');
+  await page.getByLabel('Deine Stichworte').fill('Backup am Freitag zurückgespielt');
+  await page.getByRole('button', { name: 'Weiter zu den Rückfragen' }).click();
+  await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
+  await expect(page.getByRole('heading', { name: 'Dein Post in drei Varianten' })).toBeVisible();
+  await expect(page.getByText(/^\d+ von 3000 Zeichen$/)).toBeVisible();
+  expect((await lies(request)).ideen.every((i: { verwendet: string | null }) => !i.verwendet)).toBe(true);
+});
+
+test('ein zu langer Post warnt vor der Grenze von LinkedIn', async ({ page, context, request }) => {
+  await zustand(request, { ...mitSchluessel(), entwuerfe: [{ ...ENTWURF(1, 'Lang'), varianten: ['A', 'B', 'C'].map((titel) => ({ titel, text: 'x'.repeat(3100), bildzeile: 'x' })) }] });
+  await anmelden(context);
+  await page.goto('/entwuerfe/33333333-3333-4333-8333-000000000001');
+  await expect(page.getByText('Dieser Post ist 100 Zeichen zu lang.')).toBeVisible();
 });
 
 test('Wochenstart in den Einstellungen: Verwalter schaltet ein, Montags-Erinnerung als Kalenderdatei', async ({ page, context, request }) => {

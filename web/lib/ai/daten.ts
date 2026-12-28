@@ -49,7 +49,7 @@ export async function supabaseDaten(): Promise<Daten> {
     },
     async entwurfLaden(id) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-      const z = pruefe(await db.from('entwuerfe').select('id, titel, ton, varianten, pruefen, quelle, ueberarbeitungen').eq('id', id).maybeSingle());
+      const z = pruefe(await db.from('entwuerfe').select('id, titel, ton, varianten, pruefen, quelle, angebot, ueberarbeitungen').eq('id', id).maybeSingle());
       return (z as GespeicherterEntwurf | null) ?? null;
     },
     async lernstoff() {
@@ -105,6 +105,13 @@ export async function supabaseDaten(): Promise<Daten> {
       const r = await db.from('entwuerfe').select('id', { count: 'exact', head: true }).eq('user_id', user?.id ?? '').eq('autopilot', woche);
       if (r.error) throw new Error('Datenbankabfrage fehlgeschlagen');
       return r.count ?? 0;
+    },
+    async autopilotBeginnen(woche) {
+      return pruefe(await db.rpc('autopilot_beginnen', { p_woche: woche })) === true;
+    },
+    async autopilotThemen(woche, themen, wieViele) {
+      const stellen = pruefe(await db.rpc('autopilot_themen', { p_woche: woche, p_themen: themen.map((t) => ({ titel: t.titel, url: t.quelle_url })), p_anzahl: wieViele })) as number[] | null;
+      return (stellen ?? []).map((i) => themen[i]).filter(Boolean);
     },
     async geplanteTage() {
       const z = pruefe(await db.from('entwuerfe').select('geplant').eq('user_id', user?.id ?? '').eq('gepostet', false).not('geplant', 'is', null).limit(200));

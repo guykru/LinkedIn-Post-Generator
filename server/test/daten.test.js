@@ -95,3 +95,31 @@ test('die Ideen-Box liegt auf dem Server und nimmt nur gültige Ideen an', () =>
   assert.equal((await ruf(a, 'PUT', pfad, { ideen: [{ id: 'i1', text: 5 }] })).status, 400);
   await s.stopp();
 }));
+
+// Fünfte Prüfung: Ideen einzeln, Autopilot-Lauf nur einmal pro Woche
+test('zwei Geräte überschreiben sich ihre Ideen nicht', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a, b] = s.adressen;
+  const IDEEN = 'data/users/lokal/lists/ideen';
+  const idee = (id, mehr = {}) => ({ id, text: 'Idee ' + id, erstellt: 'x', ...mehr });
+  try {
+    await ruf(a, 'PUT', IDEEN + '/i1', idee('i1'));
+    await ruf(a, 'PUT', IDEEN + '/i2', idee('i2'));
+    await ruf(b, 'PUT', IDEEN + '/i1', idee('i1', { verwendet: '2026-12-28' }));
+    const werte = (await ruf(a, 'GET', IDEEN)).json.werte;
+    assert.deepEqual(werte.sort((x, y) => x.id.localeCompare(y.id)), [idee('i1', { verwendet: '2026-12-28' }), idee('i2')]);
+    assert.deepEqual((await ruf(a, 'GET', LISTE)).json.werte, [], 'Ideen erscheinen nicht unter den Entwürfen');
+  } finally { await s.stopp(); }
+}));
+
+test('mit if-none-match wird nur angelegt, was es noch nicht gibt', () => mitServer(async (starte) => {
+  const s = await starte();
+  const [a, b] = s.adressen;
+  const pfad = 'data/users/lokal/lists/autopilot/2026-12-28';
+  const wert = (zeit) => ({ woche: '2026-12-28', zeit });
+  try {
+    const r = await Promise.all([a, b].map((x, i) => ruf(x, 'PUT', pfad, wert('z' + i), { 'if-none-match': '*' })));
+    assert.deepEqual(r.map((x) => x.json.neu).sort(), [false, true]);
+    assert.equal((await ruf(a, 'GET', pfad)).json.wert.zeit, 'z' + r.findIndex((x) => x.json.neu));
+  } finally { await s.stopp(); }
+}));

@@ -2,7 +2,7 @@
   "$schema": "https://developer.microsoft.com/en-us/json-schemas/teams/v1.25/MicrosoftTeams.schema.json",
   "manifestVersion": "1.25",
   "id": "3296bcf9-4683-406f-96c9-c7d9e82918c0",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "developer": {
     "name": "flexunite",
     "websiteUrl": "https://github.com/guykru/linkedin-post-generator",
@@ -32,6 +32,9 @@
         "personal"
       ]
     }
+  ],
+  "devicePermissions": [
+    "media"
   ],
   "validDomains": [
     "{{SHAREPOINT}}",

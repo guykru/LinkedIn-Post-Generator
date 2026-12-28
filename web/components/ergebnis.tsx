@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import {
   BILDZEILE_MAX, baueBilderPdf, bessereVorschlaege, bildzeileOderErsterSatz, findeKiMuster, findeVerbotene, findeVertrauliches, firmenAngaben, vertraulichHinweis,
   hookVon, kontaktStichwort, linkedinUrl, ohneEszett, safeUrl, type Einstellungen, type Folie, type Hook, type Variante,
-  SAEULEN, boostNachricht, linkedinPostId, saeuleVon, teamsTeilenUrl,
+  LINKEDIN_MAX, postLaenge, SAEULEN, boostNachricht, linkedinPostId, saeuleVon, teamsTeilenUrl,
 } from '@/lib/post-logic';
 import { FOLIE, zeichneBild, zeichneFolie, type Serie } from '@/lib/bild/zeichnen';
 import { ruf, rufStrom, type ApiFehler } from '@/lib/api';
@@ -161,6 +161,7 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
   const canvas = useRef<HTMLCanvasElement>(null);
   const post = useRef<HTMLParagraphElement>(null);
   const v = varianten[nr] ?? varianten[0];
+  const laenge = postLaenge(v.text);
   const quelleUrl = safeUrl(entwurf.quelle?.url);
   const muster = findeKiMuster(v.text);
   const gesperrt = findeVerbotene(v.text, vorgaben.verboten);
@@ -268,7 +269,9 @@ export function Ergebnis({ entwurf, kopf, neuBeginnen, vorgaben }: { entwurf: En
               <div><strong>Vorschau</strong><small>So erscheint der Text auf LinkedIn</small></div>
             </div>
             <p className="post" id="post" ref={post}>{strom ?? v.text}</p>
+            {strom === null && <small className={'laenge' + (laenge.zuLang ? ' zuviel' : '')}>{laenge.zeichen} von {LINKEDIN_MAX} Zeichen</small>}
           </div>
+          {laenge.zuLang > 0 && strom === null && <p className="notice" role="alert">LinkedIn nimmt höchstens {LINKEDIN_MAX} Zeichen an. Dieser Post ist {laenge.zuLang} Zeichen zu lang. Klick auf «Kürzer» oder wähl in den Einstellungen nur eine Sprache.</p>}
           {v.hook && <HookKarte k={v.hook} satz={hookVon(v.text)} laeuft={!!laeuft} nimm={hookNehmen} />}
           <div className="card">
             <h2>Bild zum Post</h2>

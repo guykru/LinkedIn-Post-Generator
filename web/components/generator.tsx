@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, ZIELE, angebotListe, kontaktStichwort, serienListe, type Einstellungen, type Idee, type Laenge, type Ton } from '@/lib/post-logic';
+import { BRANCHEN, LAENGEN, MAX_INPUT, TOENE, ZIELE, angebotListe, kontaktStichwort, serienListe, ideePasst, type Einstellungen, type Idee, type Laenge, type Ton } from '@/lib/post-logic';
 import { datumText } from '@/lib/entwurf-kurz';
 import { ideeVerwenden } from '@/app/(app)/aktionen';
 import { Diktat, DiktatHinweis } from './diktat';
@@ -17,7 +17,7 @@ export function Generator({ vorgaben, ideen = [], idee = null, woche = [] }: { v
   const router = useRouter();
   const [schritt, setSchritt] = useState<1 | 2 | 3>(1);
   const [stichworte, setStichworte] = useState(idee?.text ?? '');
-  const [ideeId, setIdeeId] = useState<string | null>(idee?.id ?? null);
+  const [gewaehlt, setGewaehlt] = useState<Idee | null>(idee);
   const [hinweis, setHinweis] = useState<string | null>(null);
   const [wochenListe, setWochenListe] = useState<WochenEntwurf[]>(woche);
   const autopilotGestartet = useRef(false);
@@ -58,13 +58,14 @@ export function Generator({ vorgaben, ideen = [], idee = null, woche = [] }: { v
     setLaeuft(null);
     if (!r.ok) { setFehler(r.fehler); return; }
     setEntwurf({ ...r.daten, quelle: null }); setSchritt(3);
-    if (ideeId && !notizModus) { await ideeVerwenden(ideeId); setIdeeId(null); }
+    // Wer den Text ganz ersetzt hat, hat die Idee nicht verbraucht
+    if (gewaehlt && !notizModus) { if (ideePasst(gewaehlt.text, stichworte)) await ideeVerwenden(gewaehlt.id); setGewaehlt(null); }
     router.refresh();
   }
 
   async function wochenstart(automatisch: boolean) {
     setLaeuft('Wochenstart: Claude schreibt zwei Entwürfe für diese Woche'); setFehler(null); setHinweis(null);
-    const r = await ruf<{ entwuerfe: WochenEntwurf[]; schon: boolean }>('/api/ai/wochenstart', { branche });
+    const r = await ruf<{ entwuerfe: WochenEntwurf[]; schon: boolean }>('/api/ai/wochenstart', { branche, automatisch });
     setLaeuft(null);
     if (!r.ok) { setFehler(r.fehler); return; }
     if (r.daten.schon) { router.refresh(); return; }
@@ -84,7 +85,7 @@ export function Generator({ vorgaben, ideen = [], idee = null, woche = [] }: { v
   }, []);
 
   function neu() {
-    setEntwurf(null); setStichworte(''); setNotiz(''); setFragen([]); setSchritt(1); setFehler(null);
+    setEntwurf(null); setGewaehlt(null); setStichworte(''); setNotiz(''); setFragen([]); setSchritt(1); setFehler(null);
   }
 
   if (schritt === 3 && entwurf) return <Ergebnis entwurf={entwurf} kopf={notizModus ? undefined : <Schritte schritt={3} />} neuBeginnen={neu} vorgaben={vorgaben} />;
@@ -195,7 +196,7 @@ export function Generator({ vorgaben, ideen = [], idee = null, woche = [] }: { v
             <h2>Aus deiner Ideen-Box</h2>
             <ul className="zuletzt">
               {ideen.map((i) => (
-                <li key={i.id}><button type="button" onClick={() => { setStichworte(i.text); setIdeeId(i.id); setArt('Stichworte'); }}><span>{i.text}</span><small>nehmen</small></button></li>
+                <li key={i.id}><button type="button" onClick={() => { setStichworte(i.text); setGewaehlt(i); setArt('Stichworte'); }}><span>{i.text}</span><small>nehmen</small></button></li>
               ))}
             </ul>
             <Link className="linkknopf" href="/ideen">Alle Ideen ansehen</Link>

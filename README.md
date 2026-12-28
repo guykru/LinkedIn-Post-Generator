@@ -15,6 +15,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Karussell-PDF:** Aus einem Post werden fünf bis sieben Folien im flexunite-Look, als PDF zum Hochladen in LinkedIn. Titel und Texte lassen sich vorher anpassen.
 - **Posts, die Anfragen bringen:** Ziel «Anfragen gewinnen» wählen, ein hinterlegtes Angebot aussuchen (zum Beispiel eine Checkliste oder ein Kurz-Check), und der Post endet mit einem klaren Kontaktweg. Standard ist ein Stichwort im Kommentar, möglich sind auch Direktnachricht, Buchungslink oder E-Mail. Die App erfindet kein Angebot.
 - **In LinkedIn öffnen:** Ein Knopf öffnet das Beitragsfenster von LinkedIn mit dem Text und legt ihn zusätzlich in die Zwischenablage. Dort Bild anhängen und posten oder als Entwurf speichern. Die App veröffentlicht nichts selbst.
+- **Zeichenzahl:** Unter der Vorschau steht, wie lang der Post ist. Über 3000 Zeichen, der Grenze von LinkedIn, warnt die App.
 - **Aus Ticket oder Notiz zum Post:** Ticket, Störungsnotiz oder Changelog einfügen, Claude macht daraus eine Geschichte ohne Kundennamen, Rechnernamen und Ticketnummern. Die App warnt bei jedem Post, wenn Mail-Adressen, IP-Adressen, interne Rechnernamen oder Ticketnummern im Text stehen, auch bei Posts aus Stichworten. Eigene Angaben der Firma wie die Kontaktadresse und öffentliche Kennungen wie CVE-Nummern gelten nicht als vertraulich.
 - **Serien:** Wiederkehrende Formate wie «Tech-Tipp der Woche» mit gleichem Aufbau, Zeile auf dem Bild und automatischer Folgennummer. Gezählt werden nur gepostete Folgen.
 - **Redaktionskalender:** Entwürfe auf die nächsten vier Wochen verteilen, die besten Tage sind markiert, Erinnerungen als Kalenderdatei für Outlook. Ein eigenes Datum gilt ab heute und erst, wenn es fertig eingegeben ist.
@@ -26,12 +27,12 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 - **Zahlen von LinkedIn einlesen:** Den Export aus LinkedIn (Excel oder CSV) hochladen. Die App ordnet die Zahlen über den Link oder den Tag den Entwürfen zu und lernt daraus, statt dass man sie abtippt.
 - **Themen-Mix:** Jeder Post gehört zu einer Themensäule (Fachwissen, Hinter den Kulissen, Persönlich, Angebot). Der Kalender zeigt die Mischung und warnt, wenn zu viel Werbung hintereinander kommt.
 - **Eigenes Foto im Bild:** Ein Foto vom Team oder Serverraum als Hintergrund, mit flexunite-Rahmen, Logo und Schlagzeile darüber.
-- **Wochenstart-Autopilot:** Eingeschaltet schreibt die App beim ersten Öffnen der Woche zwei Entwürfe, zuerst aus der Ideen-Box, sonst aus aktuellen Themen, und plant sie ein. Dazu eine Montags-Erinnerung für Outlook. Nichts wird ohne Durchlesen veröffentlicht.
+- **Wochenstart-Autopilot:** Eingeschaltet schreibt die App beim ersten Öffnen der Woche zwei Entwürfe, zuerst aus der Ideen-Box, sonst aus aktuellen Themen, und plant sie ein. Von selbst läuft er nur einmal pro Woche, ein Knopf startet ihn erneut. Dazu eine Montags-Erinnerung für Outlook. Nichts wird ohne Durchlesen veröffentlicht.
 - **Einstellungen für den Schreibstil:** Vorgaben für Ton und Länge, Emojis (keine, wenige, viele), Anzahl Hashtags (feste Firmen-Hashtags kommen zuerst und zählen mit), feste Firmen-Hashtags und eine feste Schlusszeile wie «Mehr auf flexunite.ch».
 - **Klingt nicht nach KI:** Die Aufträge an Claude verbieten die typischen Muster (Gedankenstriche, Floskeln, Dreierlisten aus Gewohnheit, Emoji-Listen) und gewichten die eigene Stilvorlage stärker. Unter jedem Entwurf zeigt die Prüfung «Klingt das nach KI?» verdächtige Stellen und schreibt sie auf Wunsch um. Eine Garantie gegen Erkennungsprogramme ist das nicht.
 - **Sprache und Wörter:** Posts auf Deutsch, Englisch oder zweisprachig, Du- oder Sie-Form, verbotene Wörter mit Warnung im Ergebnis, Lieblingsbegriffe der Firma.
 - **Bildvorlage:** Akzentfarbe, Hintergrund, Platz des Logos und Schrift für Bild und Karussell, mit Vorschau.
-- **Datensicherung:** Profil, Stilvorlage, Einstellungen und Entwürfe als Datei herunterladen und wieder einspielen.
+- **Datensicherung:** Profil, Stilvorlage, Einstellungen, Entwürfe und Ideen als Datei herunterladen und wieder einspielen.
 - **Ehrlichkeitsbremse:** keine erfundenen Zahlen, Kunden oder Zitate, dazu eine Prüfliste unter jedem Entwurf.
 - **Firmenprofil und eigener Stil:** einmal hinterlegen, jeder Post passt danach zur Firma und zur Person.
 - **In Microsoft Teams:** als SharePoint-App in der linken Leiste, ohne eigenen Server. Jede Person hinterlegt ihren eigenen Anthropic-Schlüssel (verschlüsselt, je Gerät eine eigene Kopie, auf jedem Gerät einmal eingeben, danach gilt er auf allen), Profil und Entwürfe liegen in ihrem OneDrive und bleiben bei Updates erhalten. Mit Kostenanzeige, Modellwahl und Monatslimit ([Anleitung](docs/teams.md)).
@@ -72,6 +73,7 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 
 | Datum | Was ist neu |
 | --- | --- |
+| 28.12.2026 | Die 14 neuen Befunde der fünften Prüfung behoben. **Alle Versionen:** Die Vorschau zeigt die **Zahl der Zeichen** und warnt ab 3000, der Grenze von LinkedIn; lange zweisprachige Posts werden beim Überarbeiten nicht mehr abgeschnitten; Überarbeiten behält Angebot, Kontaktweg und Stilvorlage; der Wochenstart-Autopilot läuft von selbst nur einmal pro Woche und nimmt kein Thema doppelt; eine Idee gilt nur als verwendet, wenn der Post wirklich daraus entstand. **Docker und Teams:** Ideen gehen nicht mehr verloren, wenn zwei Geräte offen sind oder das Speichern scheitert, die Datensicherung enthält die Ideen-Box, das Mikrofon geht beim Seitenwechsel aus. **Teams:** Paket 1.5.0.0 und Teams-Manifest 1.2.0 mit Mikrofon-Berechtigung. **Web-App:** Kollegen einer Firma bekommen verschiedene Themen (Migration `0012_fuenfte_pruefung.sql`) |
 | 23.12.2026 | Sieben neue Funktionen in allen Versionen: **Ideen-Box** für Einfälle zwischendurch, **Einsprechen** von Stichworten und Notizen, **Kollegen-Boost** mit Kommentar-Ideen und Teilen in Teams, **Zahlen aus dem LinkedIn-Export** einlesen (Excel oder CSV), **Themen-Mix** mit Themensäulen im Kalender, **eigenes Foto** als Hintergrund des Bilds, **Wochenstart-Autopilot** mit zwei eingeplanten Entwürfen und Montags-Erinnerung. Teams-Paket 1.4.0.0, Web-App mit Migration `0011_ideen_und_wochenstart.sql` |
 | 20.12.2026 | Alle Befunde der vierten Prüfung behoben. **Teams-App:** Der Anthropic-Schlüssel gilt jetzt auf mehreren Geräten zugleich, jedes Gerät hat seine eigene verschlüsselte Kopie (Paket 1.3.2.0). **Alle Versionen:** Aktuelle Themen nur noch mit Links, die die Websuche wirklich geliefert hat; die Warnung vor Vertraulichem gilt für jeden Post, ohne Fehlalarm bei CVE-Nummern und eigenen Kontaktangaben. **Docker:** Die PIN-Seite zeigt beim ersten Öffnen keine Warnung mehr und sagt richtig, dass die Daten auf dem Server liegen. **Web-App:** Ausweichmodell, wenn Claude Fable 5.2 ablehnt, eigene Daten herunterladen und Konto löschen unter «Einstellungen», die Grenze von fünf Überarbeitungen lässt sich nicht mehr an der App vorbei zurücksetzen (Migration `0010_vierte_pruefung.sql`) |
 | 18.12.2026 | Teams-App: Der Anthropic-Schlüssel liegt jetzt verschlüsselt im OneDrive (AES-256-GCM). Entschlüsseln kann ihn nur Teams auf dem Gerät, auf dem er eingegeben wurde, auf einem neuen Gerät gibt man ihn einmal neu ein. Ein früher lesbar gespeicherter Schlüssel wird beim nächsten Öffnen verschlüsselt |
@@ -109,8 +111,8 @@ Ein Werkzeug, das Technikern hilft, gute LinkedIn-Posts zu schreiben: aus eigene
 | Stufe | Inhalt | Stand |
 | --- | --- | --- |
 | 0 | Prototyp als Seite direkt in Claude | fertig, liegt in `prototype/` |
-| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und viermal unabhängig geprüft (alle Befunde der Prüfungen vom 18.12. und die neuen der vierten Prüfung vom 20.12. behoben; die Befunde der Sicherheitsprüfung vom 19.12. bleiben bewusst offen), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version, auch die sieben vom 23.12., ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
-| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.4.0.0 mit Ideen-Box, Kollegen-Boost und Wochenstart, Kostenbremse und verschlüsseltem Schlüssel für mehrere Geräte), im Mandanten bereitgestellt und seit dem 19.12. für alle freigegeben |
+| 1a | Web-App für Kollegen: Anmeldung, Firmenschlüssel, Monatslimit, Auslieferung über Git, Schreibvorgaben pro Firma | gebaut, getestet und fünfmal unabhängig geprüft (alle Befunde der Prüfungen vom 18.12. und die neuen vom 20.12. und 28.12. behoben; die Befunde der Sicherheitsprüfung vom 19.12. bleiben bewusst offen), liegt in `web/`, Hosting steht noch aus. Hat alle Funktionen der Docker-Version, auch die sieben vom 23.12., ausser Datensicherung als Datei und PIN (dort übernimmt die Anmeldung) |
+| 1b | Anmeldung mit Microsoft-Konto, Teams und SharePoint | SharePoint-App für Teams gebaut (`spfx/`, Paket 1.5.0.0 mit Ideen-Box, Kollegen-Boost und Wochenstart, Kostenbremse und verschlüsseltem Schlüssel für mehrere Geräte), im Mandanten bereitgestellt und seit dem 19.12. für alle freigegeben |
 | 1c | Veröffentlichen auf LinkedIn nach Bestätigung | geplant |
 | 2 | Öffnung für fremde Firmen mit eigenem Logo und eigenen Farben | geplant |
 | 3 | Eigener Fable-Zugang je Firma | geplant |
@@ -199,7 +201,7 @@ Tests laufen mit Node 20 oder neuer:
 
 ```bash
 cd prototype
-node --test test/logic.test.js
+node --test test/*.test.js
 ```
 
 In Claude ruft die Seite Claude über die Artifact-Laufzeit auf. Beim Betrieb mit Docker übernimmt das der kleine Server in `server/`, die Dateien in `prototype/` bleiben dieselben. Tests des Servers: `cd server && npm ci && npm test`.

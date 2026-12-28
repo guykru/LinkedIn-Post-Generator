@@ -33,7 +33,12 @@ function fakeGraph({ status = null, seite = 0 } = {}) {
       laufend--;
       return JSON.parse(dateien.get(name(url)));
     },
-    async put(url, body) { if (status) throw fehler(status); dateien.set(name(url), body); },
+    async put(url, body) {
+      if (status) throw fehler(status);
+      // Wie Graph: mit conflictBehavior=fail wird nie überschrieben
+      if (url.includes('conflictBehavior=fail') && dateien.has(name(url))) throw fehler(409);
+      dateien.set(name(url), body);
+    },
     async delete(url) { if (status) throw fehler(status); if (!dateien.delete(name(url))) throw fehler(404); },
   };
 }
@@ -243,4 +248,27 @@ test('die Ideen-Box liegt als eigene Datei im App-Ordner', async () => {
   assert.deepEqual(JSON.parse(g.dateien.get('linkedin-post-generator/data~users~lokal~ideen.json')), wert);
   assert.deepEqual((await db.doc('data/users/lokal/ideen').get()).data(), wert);
   await assert.rejects(() => db.doc('data/users/lokal/ideen').set({ ideen: 'x' }));
+});
+
+// Fünfte Prüfung: Ideen einzeln, Autopilot-Lauf nur einmal pro Woche
+test('Ideen liegen einzeln im Ordner ideen und kommen als Liste zurück', async () => {
+  const g = fakeGraph();
+  const { db } = oeffneSpeicher(g);
+  const LISTE = 'data/users/lokal/lists/ideen';
+  assert.deepEqual((await db.collection(LISTE).get()).docs, []);
+  await db.doc(LISTE + '/i1').set({ id: 'i1', text: 'eins', erstellt: 'x' });
+  await db.doc(LISTE + '/i2').set({ id: 'i2', text: 'zwei', erstellt: 'x' });
+  assert.ok(g.dateien.has('linkedin-post-generator/ideen/i1.json'));
+  assert.deepEqual((await db.collection(LISTE).get()).docs.map((d) => d.data().text), ['eins', 'zwei']);
+  assert.deepEqual((await db.collection(ENTWUERFE).get()).docs, []);
+});
+
+test('anlegen gelingt je Woche nur einem Gerät, auch gleichzeitig', async () => {
+  const g = fakeGraph();
+  const pfad = 'data/users/lokal/lists/autopilot/2026-12-28';
+  const wert = { woche: '2026-12-28', zeit: 'x' };
+  const a = oeffneSpeicher(g).db.doc(pfad), b = oeffneSpeicher(g).db.doc(pfad);
+  assert.deepEqual((await Promise.all([a.anlegen(wert), b.anlegen(wert)])).sort(), [false, true]);
+  assert.equal(await a.anlegen(wert), false);
+  await assert.rejects(oeffneSpeicher(fakeGraph({ status: 500 })).db.doc(pfad).anlegen(wert), { code: 'keine_verbindung' });
 });

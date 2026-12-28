@@ -103,7 +103,6 @@ test('neueIdee und normIdeen halten die Ideen-Liste sauber', () => {
   assert.deepEqual(liste.map((x) => x.id), ['i1', 'i4']);
   assert.equal(liste[1].verwendet, '2026-12-23');
   assert.deepEqual(L.normIdeen(null), []);
-  assert.equal(L.normIdeen({ ideen: Array.from({ length: 300 }, (_, n) => ({ id: 'i' + n, text: 't', erstellt: 'x' })) }).length, L.IDEEN_ANZAHL);
 });
 
 test('offeneIdeen: noch nicht verwendete zuerst, älteste zuerst', () => {

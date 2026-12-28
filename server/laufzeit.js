@@ -29,10 +29,10 @@
   }
   sample.limits = async () => ({ webSearch: true });
 
-  async function frage(pfad, method, body) {
+  async function frage(pfad, method, body, kopf = {}) {
     let o;
     try {
-      const res = await fetch(pfad, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body && JSON.stringify(body) });
+      const res = await fetch(pfad, { method, headers: body ? { 'content-type': 'application/json', ...kopf } : {}, body: body && JSON.stringify(body) });
       o = await res.json();
     } catch { throw fehler('keine_verbindung', 'Der Server ist nicht erreichbar.'); }
     if (o.error) throw fehler(o.error.code, o.error.message);
@@ -61,6 +61,8 @@
     doc: (pfad) => ({
       async get() { const { wert } = await daten('GET', pfad); return { exists: wert !== null, data: () => wert }; },
       set: (wert) => daten('PUT', pfad, wert),
+      // Legt nur an, was es noch nicht gibt. true, wenn dieses Gerät das erste war.
+      anlegen: async (wert) => !!(await frage('api/daten/' + pfad, 'PUT', wert, { 'if-none-match': '*' })).neu,
       delete: () => daten('DELETE', pfad),
     }),
     collection: (pfad) => ({

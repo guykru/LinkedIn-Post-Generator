@@ -1,6 +1,6 @@
 // Speicher im App-Ordner des OneDrive der angemeldeten Person (Microsoft Graph, Recht Files.ReadWrite.AppFolder).
 // Gleiche Form wie der Speicher in Claude und auf dem Server, damit app.js alle gleich benutzen kann.
-import { ENTWUERFE, pruefungFuer } from '../oberflaeche/pfade.js';
+import { ENTWUERFE, IDEEN_LISTE, pruefungFuer } from '../oberflaeche/pfade.js';
 import { entschluessle, fingerabdruck, verschluessle } from './tresor.js';
 
 const fehler = (code, message) => Object.assign(new Error(message), { code });
@@ -13,7 +13,11 @@ const FREIGABE = 'Die Verwaltung muss im SharePoint Admin Center unter API-Zugri
 /** @param {any} graph @param {{ ordner?: string, geraeteschluessel?: (() => Promise<CryptoKey>) | null }} [optionen] */
 export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', geraeteschluessel = null } = {}) {
   const url = (name, rest = 'content') => `/me/drive/special/approot:/${encodeURIComponent(ordner)}/${name.split('/').map(encodeURIComponent).join('/')}:/${rest}`;
-  const dateiname = (pfad) => pfad.startsWith(ENTWUERFE + '/') ? 'entwuerfe/' + pfad.slice(ENTWUERFE.length + 1) + '.json' : pfad.replaceAll('/', '~') + '.json';
+  const ORDNER = { [ENTWUERFE]: 'entwuerfe', [IDEEN_LISTE]: 'ideen' };
+  const dateiname = (pfad) => {
+    const liste = Object.keys(ORDNER).find((l) => pfad.startsWith(l + '/'));
+    return (liste ? ORDNER[liste] + '/' + pfad.slice(liste.length + 1) : pfad.replaceAll('/', '~')) + '.json';
+  };
 
   async function rufe(fn, { fehltErlaubt = false } = {}) {
     try { return await fn(); } catch (e) {
@@ -40,6 +44,18 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', gera
           if (!pruefe || !pruefe(wert)) throw fehler('ungueltig', 'Diese Daten lassen sich so nicht speichern.');
           await schreibe(dateiname(pfad), wert);
         },
+        // Legt nur an, was es noch nicht gibt. true, wenn dieses Gerät das erste war.
+        async anlegen(wert) {
+          if (!pruefe || !pruefe(wert)) throw fehler('ungueltig', 'Diese Daten lassen sich so nicht speichern.');
+          const name = dateiname(pfad);
+          if (await lies(name) !== null) return false;
+          return rufe(async () => {
+            try { await graph.put(url(name) + '?@microsoft.graph.conflictBehavior=fail', JSON.stringify(wert)); return true; } catch (e) {
+              if (e && (e.statusCode === 409 || e.statusCode === 412)) return false;
+              throw e;
+            }
+          });
+        },
         async delete() {
           if (!pruefe) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
           await loesche(dateiname(pfad));
@@ -49,10 +65,11 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', gera
     collection(pfad) {
       return {
         async get() {
-          if (pfad !== ENTWUERFE) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
+          const ablage = ORDNER[pfad];
+          if (!ablage) throw fehler('ungueltig', 'Diese Daten gibt es nicht.');
           // Graph liefert die Liste seitenweise (rund 200 Einträge). Alle Seiten holen, sonst fehlen ältere Entwürfe.
           const namen = [];
-          let seite = await rufe(() => graph.get(url('entwuerfe', 'children')), { fehltErlaubt: true });
+          let seite = await rufe(() => graph.get(url(ablage, 'children')), { fehltErlaubt: true });
           for (let n = 0; seite && n < 100; n++) {
             namen.push(...(seite.value || []).map((k) => k.name).filter((x) => /^[\w-]{1,40}\.json$/.test(x)));
             const weiter = seite['@odata.nextLink'];
@@ -61,7 +78,7 @@ export function oeffneSpeicher(graph, { ordner = 'linkedin-post-generator', gera
           // In kleinen Gruppen, damit Microsoft nicht bremst. Eine unlesbare Datei fehlt nur selbst, statt alles zu verhindern.
           const werte = []; let uebersprungen = 0;
           for (let i = 0; i < namen.length; i += GRUPPE) {
-            const teil = await Promise.allSettled(namen.slice(i, i + GRUPPE).map((n) => lies('entwuerfe/' + n)));
+            const teil = await Promise.allSettled(namen.slice(i, i + GRUPPE).map((n) => lies(ablage + '/' + n)));
             for (const r of teil) {
               if (r.status === 'fulfilled') { if (r.value && typeof r.value === 'object') werte.push(r.value); }
               else if (r.reason && r.reason.code === 'keine_freigabe') throw r.reason;

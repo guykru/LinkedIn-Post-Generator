@@ -150,6 +150,8 @@ details.abschnitt > .inhalt { display: flex; flex-direction: column; gap: 14px; 
 .preview .avatar { width: 44px; height: 44px; border-radius: 50%; background: var(--ink); color: var(--green); display: flex; align-items: center; justify-content: center; font-weight: 800; }
 .preview .who small { display: block; color: #5c5c5c; }
 .post { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.55; margin: 0; }
+.laenge { display: block; margin-top: 14px; color: #5c5c5c; font-variant-numeric: tabular-nums; }
+.laenge.zuviel { color: #a12a1c; font-weight: 700; }
 .tools { min-width: 0; display: flex; flex-direction: column; gap: 12px; position: sticky; top: 24px; }
 .tools .btn { width: 100%; }
 .tools .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }

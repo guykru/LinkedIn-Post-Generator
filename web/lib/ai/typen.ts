@@ -66,6 +66,10 @@ export interface Daten {
   ideeVerwendet(id: string, tag: string): Promise<void>;
   /** Wie viele eigene Entwürfe der Autopilot in dieser Woche schon geschrieben hat. */
   autopilotEntwuerfe(woche: string): Promise<number>;
+  /** Hält fest, dass der Autopilot diese Woche begonnen hat. false, wenn er es schon hatte. */
+  autopilotBeginnen(woche: string): Promise<boolean>;
+  /** Vergibt höchstens wieViele Themen, die in der Firma noch niemand hat. */
+  autopilotThemen(woche: string, themen: Thema[], wieViele: number): Promise<Thema[]>;
   /** Tage, an denen schon ein eigener, noch nicht geposteter Entwurf geplant ist. */
   geplanteTage(): Promise<string[]>;
   boostSpeichern(id: string, ideen: string[]): Promise<void>;
