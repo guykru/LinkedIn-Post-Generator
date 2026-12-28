@@ -7,7 +7,8 @@ Der LinkedIn Post Generator läuft als SharePoint-App (SharePoint Framework) und
 - **Oberfläche:** dieselbe wie im Prototyp und in der Docker-Version (`prototype/`), beim Bauen in das Paket kopiert.
 - **Claude:** wird direkt aus Teams mit dem **eigenen Anthropic-Schlüssel der Person** aufgerufen. Die Kosten laufen über ihr Anthropic-Konto.
 - **Kosten:** Jeder Aufruf wird mit Modell und Tokens im OneDrive gezählt (`verbrauch.json`). Unter **Einstellungen → Modell und Kosten** stehen die geschätzten Kosten des Monats, das Modell und ein Monatslimit (Standard 20 US-Dollar). Ist es erreicht, ruft die App Claude bis Monatsende nicht mehr auf. Das Limit gilt nur in dieser App. Die Ausgabengrenze in der Anthropic Console wirkt zusätzlich und ist die sichere Grenze.
-- **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit, Modell und Limit, Verbrauch und Entwürfe liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Sie bleiben bei jedem Update erhalten.
+- **Daten:** Schlüssel, Firmenprofil, Stilvorlage, Gründlichkeit, Modell und Limit, Verbrauch, Entwürfe und die Ideen-Box (Ordner `ideen/`, eine Datei je Idee) liegen im **App-Ordner des OneDrive der Person** (`Apps/…/linkedin-post-generator`). Dazu merkt sich die App je Woche, dass der Wochenstart-Autopilot gelaufen ist (eine kleine Datei je Woche). Alles bleibt bei jedem Update erhalten.
+- **Mikrofon:** Für «Einsprechen» meldet das Teams-Paket die Berechtigung «Medien» an (`devicePermissions`). Teams fragt jede Person beim ersten Mal, ob die App das Mikrofon verwenden darf.
 - **Rechte:** Die App fragt nur `Files.ReadWrite.AppFolder` an, also Zugriff auf einen App-Ordner, nicht auf die übrigen Dateien. Achtung: Alle SharePoint-Apps (SPFx) eines Mandanten teilen sich diesen App-Ordner und die Berechtigung. Eine andere SPFx-App im selben Mandanten könnte die Dateien darin also auch lesen.
 
 ## Paket bauen
@@ -37,6 +38,8 @@ Teams übernimmt die Richtlinie nach einigen Stunden, spätestens nach 24 Stunde
 
 Neues `.sppkg` im App-Katalog hochladen und die bestehende Version ersetzen. Die Daten im OneDrive bleiben unberührt.
 
+Ändert sich auch `spfx/teams-paket/manifest.json` (neue `version`), zusätzlich das ZIP neu packen und im Teams Admin Center in der App unter **Neue Version → Hochladen** einspielen. Das war zuletzt mit Manifest 1.2.0 (Mikrofon) nötig.
+
 ## Erster Start
 
 1. In der [Anthropic Console](https://platform.claude.com) einen **eigenen Schlüssel nur für diese App** anlegen und für ihn (bzw. den Workspace) eine **tiefe Ausgabengrenze** setzen, zum Beispiel 20 US-Dollar im Monat.
@@ -49,5 +52,5 @@ Texte gehen zum Schreiben an Anthropic (Claude), sonst an niemanden. Alles Gespe
 
 ## Geprüft
 
-- 18.12.2026, Mandant flexunite: SharePoint Online erzwingt nur `script-src`, nicht `connect-src`. Der direkte Aufruf an `api.anthropic.com` mit dem Kopf `anthropic-dangerous-direct-browser-access` geht durch (CORS erlaubt), Google Fonts laden. Die Berechtigung `Files.ReadWrite.AppFolder` ist genehmigt.
+- 18.12.2026, Mandant flexunite: SharePoint Online erzwingt nur `script-src`, nicht `connect-src`. Der direkte Aufruf an `api.anthropic.com` mit dem Kopf `anthropic-dangerous-direct-browser-access` geht durch (CORS erlaubt). Die Berechtigung `Files.ReadWrite.AppFolder` ist genehmigt.
 - «Mit Teams synchronisieren» meldet Fehler 400, das Teams Admin Center nennt den Grund: Platzhalter in `validDomains` sind verboten. Mit festen Adressen (siehe Schritt 3) klappt das Hochladen.

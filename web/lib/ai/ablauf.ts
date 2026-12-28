@@ -3,7 +3,7 @@ import {
   BRANCHEN, LAENGEN, TOENE, abschluss, angebotListe, besteBeispiele, bildzeileOderErsterSatz, buildCarouselPrompt, buildHookPrompt, buildReplyPrompt,
   naechsteFolge, parseHook, parseReplies, parseSlides, serienListe, buildPostPrompt, buildQuestionsPrompt, buildRefinePrompt, buildTopicsPrompt, clip,
   extractJson, normFokus, ohneEszett, parseQuestions, parseTopics, parseVariants, safeUrl, buildBoostPrompt, parseBoost, autopilotQuellen, naechsteTermine,
-  type FrageAntwort, type Thema,
+  type Einstellungen, type FrageAntwort, type Thema,
 } from '@/lib/post-logic';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { entschluesseln, verschluesseln } from '@/lib/crypto/keybox';
@@ -303,7 +303,7 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
   if (entwurf.ueberarbeitungen >= MAX_UEBERARBEITUNGEN) {
     return fehler('ueberarbeitungen_aufgebraucht', `Ein Entwurf lässt sich höchstens ${MAX_UEBERARBEITUNGEN} Mal überarbeiten. Erzeuge neue Varianten oder ändere den Text von Hand.`);
   }
-  const { profil, einstellungen } = await u.daten.profil(b.firmaId);
+  const { profil, stil, einstellungen } = await u.daten.profil(b.firmaId);
   const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
   // Erst zählen, dann die KI rufen: so umgeht keine gleichzeitige Anfrage die Grenze.
@@ -317,7 +317,7 @@ export async function ueberarbeiten(u: Umfeld, eingabe: unknown): Promise<Antwor
   };
   const firmaId = b.firmaId;
   const verbrauch = leererVerbrauch();
-  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen }), ...HILFSAUFRUF, verbrauch })[Symbol.asyncIterator]();
+  const quelle = b.ki.strom({ prompt: buildRefinePrompt({ text: entwurf.varianten[nr].text, wunsch, profil, einstellungen, stil, angebot: entwurf.angebot }), ...HILFSAUFRUF, verbrauch })[Symbol.asyncIterator]();
   // Das erste Stück abwarten: Fehler wie ein ungültiger Schlüssel kommen so noch als saubere Fehlerantwort an.
   let erstes: IteratorResult<string>;
   try {
@@ -462,7 +462,7 @@ export async function antworten(u: Umfeld, eingabe: unknown): Promise<Antwort> {
   const { profil, einstellungen } = await u.daten.profil(b.firmaId);
   const gesperrt = await hilfeBuchen(u, b);
   if (gesperrt) return gesperrt;
-  const r = await kiText(u, b, buildReplyPrompt({ kommentar, post: text(roh.post), profil, einstellungen, angebot: text(roh.angebot) }), HILFSAUFRUF);
+  const r = await kiText(u, b, buildReplyPrompt({ kommentar, post: typeof roh.post === 'string' ? roh.post.trim() : '', profil, einstellungen, angebot: text(roh.angebot) }), HILFSAUFRUF);
   if (!r.ok) return r.antwort;
   try {
     return { status: 200, body: ohneEszett(parseReplies(extractJson(r.text))) };
@@ -504,15 +504,27 @@ export async function wochenstart(u: Umfeld, eingabe: unknown): Promise<Antwort>
   if ((await u.daten.autopilotEntwuerfe(woche)) > 0) return { status: 200, body: { entwuerfe: [], schon: true } };
   const { einstellungen } = await u.daten.profil(b.firmaId);
   const branche = BRANCHEN.includes(text(objekt(eingabe).branche)) ? text(objekt(eingabe).branche) : einstellungen.branche;
+  const gesperrt = await budgetSperre(u, b);
+  if (gesperrt) return gesperrt;
+  // Von selbst nur einmal pro Woche, auch wenn er scheitert, die Entwürfe gelöscht werden oder zwei Fenster offen sind
+  const automatisch = objekt(eingabe).automatisch === true;
+  if (!(await u.daten.autopilotBeginnen(woche)) && automatisch) return { status: 200, body: { entwuerfe: [], schon: true } };
+  const r = await wochenstartSchreiben(u, b, woche, branche, einstellungen);
+  if (r.status === 200 || !automatisch) return r;
+  const k = r.body as { meldung: string };
+  return { ...r, body: { ...k, meldung: `${k.meldung} Der Autopilot versucht es diese Woche nicht noch einmal von selbst. Mit «Zwei Entwürfe vorbereiten» startest du ihn neu.` } };
+}
+
+async function wochenstartSchreiben(u: Umfeld, b: Vorbereitet, woche: string, branche: string, einstellungen: Einstellungen): Promise<Antwort> {
   let liste: Thema[] = [];
   const ideen = await u.daten.offeneIdeen();
   if (ideen.length < 2) {
     const t = await themen(u, { branche, fokus: '' });
     if (t.status !== 200 && !ideen.length) return t;
-    if (t.status === 200) liste = (t.body as { themen: Thema[] }).themen;
+    if (t.status === 200) liste = await u.daten.autopilotThemen(woche, (t.body as { themen: Thema[] }).themen, 2 - ideen.length);
   }
   const quellen = autopilotQuellen(ideen, liste, 2);
-  if (!quellen.length) return fehler('eingabe', 'Keine Ideen und keine Themen gefunden. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
+  if (!quellen.length) return fehler('eingabe', 'Keine offenen Ideen und keine freien Themen gefunden, vielleicht haben Kollegen sie schon genommen. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
   const heute = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit' }).format(u.heute);
   const termine = naechsteTermine(tagVorher(heute), await u.daten.geplanteTage(), quellen.length);
   const neu: { id: string; titel: string; geplant: string | null }[] = [];

@@ -104,15 +104,44 @@ function loadLocal() {
   if (t && Array.isArray(t.themen)) { state.themen = t.themen; state.themenStand = t.stand || ''; state.themenOhneSuche = !!t.ohneSuche; state.themenFokus = t.fokus || ''; }
 }
 function draftsPath() { return 'data/users/' + store.uid + '/lists/entwuerfe'; }
-function ideenPfad() { return 'data/users/' + store.uid + '/ideen'; }
-let ideenGeaendert = false; // nicht mit dem Server-Stand überschreiben, solange das Speichern noch läuft
+function ideenPfad() { return 'data/users/' + store.uid + '/lists/ideen'; }
 // Beim eigenen Server gilt dessen Stand für alle Geräte. Was nur in diesem Browser liegt, wird zuerst hochgeladen:
 // beim ersten Mal alle bisherigen Entwürfe, später solche, bei denen das Speichern nicht geklappt hat.
-const offen = {
-  ids: () => local.get('offen', null) || local.get('drafts', []).map((d) => d.id),
-  merke: (id) => local.set('offen', [...new Set([...offen.ids(), id])]),
-  erledigt: (id) => local.set('offen', offen.ids().filter((x) => x !== id)),
+const nachreichen = (schluessel, liste) => {
+  const n = {
+    ids: () => local.get(schluessel, null) || local.get(liste, []).map((d) => d.id),
+    merke: (id) => local.set(schluessel, [...new Set([...n.ids(), id])]),
+    erledigt: (id) => local.set(schluessel, n.ids().filter((x) => x !== id)),
+  };
+  return n;
 };
+const offen = nachreichen('offen', 'drafts');
+const ideenOffen = nachreichen('ideenOffen', 'ideen');
+const ideenZuletzt = new Map(); // Idee -> wann sie gespeichert war, Infinity solange es noch läuft
+const ideenWeg = new Set(); // in diesem Fenster gelöscht, ein älterer Stand bringt sie nicht zurück
+// Jede Idee liegt einzeln im Speicher. So überschreiben sich zwei Geräte oder ein alter Tab nicht.
+async function ladeIdeen(db) {
+  const setze = async (i) => { try { await db.doc(ideenPfad() + '/' + i.id).set(i); } catch (e) { if (e.code !== 'ungueltig') throw e; } };
+  const liste = async () => (await db.collection(ideenPfad()).get()).docs.map((x) => x.data());
+  const beginn = Date.now();
+  let gespeichert = await liste();
+  // Einmalig: Bis zum 28.12.2026 lagen alle Ideen in einer gemeinsamen Liste
+  const alt = await db.doc('data/users/' + store.uid + '/ideen').get();
+  if (alt.exists) {
+    for (const i of L.normIdeen(alt.data())) if (!gespeichert.some((x) => x.id === i.id)) await setze(i);
+    await db.doc('data/users/' + store.uid + '/ideen').delete();
+    gespeichert = await liste();
+  }
+  // Ideen, die nur in diesem Browser liegen, kommen beim ersten Mal dazu, aber nur, wenn es sonst noch keine gibt
+  if (!local.get('ideenOffen', null) && (alt.exists || gespeichert.length)) local.set('ideenOffen', []);
+  const ausstehend = ideenOffen.ids();
+  for (const i of state.ideen.filter((x) => ausstehend.includes(x.id))) { await setze(i); ideenOffen.erledigt(i.id); }
+  local.set('ideenOffen', ideenOffen.ids().filter((id) => state.ideen.some((i) => i.id === id)));
+  // Was während des Ladens gespeichert wurde, steht noch nicht in der geholten Liste
+  const frisch = [...ideenZuletzt].filter(([, zeit]) => zeit >= beginn).map(([id]) => id);
+  state.ideen = L.ideenStand(gespeichert, state.ideen, [...ausstehend, ...ideenOffen.ids(), ...frisch]).filter((i) => !ideenWeg.has(i.id));
+  local.set('ideen', state.ideen);
+}
 async function ladeVomServer() {
   const { db } = store;
   for (const id of offen.ids()) {
@@ -122,13 +151,8 @@ async function ladeVomServer() {
   }
   // Auch ohne alte Entwürfe festhalten, dass die Übernahme erledigt ist. Sonst käme später Gelöschtes zurück.
   local.set('offen', []);
-  const [p, e, d, ein, k, ide] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('firma/einstellungen').get(), db.doc('einstellungen/ki').get(), db.doc(ideenPfad()).get()]);
-  if (!ideenGeaendert) {
-    // Einmalig: Ideen, die bisher nur in diesem Browser lagen, auf den Server heben
-    if (!ide.exists && state.ideen.length) await db.doc(ideenPfad()).set({ ideen: state.ideen });
-    else if (ide.exists) state.ideen = L.normIdeen(ide.data());
-    local.set('ideen', state.ideen);
-  }
+  const [p, e, d, ein, k] = await Promise.all([db.doc('firma/profil').get(), db.doc('data/users/' + store.uid + '/einstellungen').get(), db.collection(draftsPath()).get(), db.doc('firma/einstellungen').get(), db.doc('einstellungen/ki').get()]);
+  await ladeIdeen(db);
   if (!dirty.e) {
     // Einmalig: Einstellungen, die bisher nur in diesem Browser lagen, auf den Server heben
     if (!ein.exists && local.get('einstellungen', null)) await db.doc('firma/einstellungen').set(state.e);
@@ -185,14 +209,13 @@ async function initStore() {
     if (!uid) return;
     store.db = db; store.uid = uid;
     if (SERVER) { await ladeVomServer(); store.remote = true; render(); return; }
-    const [p, e, d, ide] = await Promise.all([
+    const [p, e, d] = await Promise.all([
       db.doc('firma/profil').get(),
       db.doc('data/users/' + uid + '/einstellungen').get(),
       db.collection(draftsPath()).get(),
-      db.doc(ideenPfad()).get().catch(() => ({ exists: false })),
     ]);
     store.remote = true;
-    if (ide.exists && !ideenGeaendert) state.ideen = L.normIdeen(ide.data());
+    try { await ladeIdeen(db); } catch { /* bleiben in diesem Browser */ }
     if (p.exists && !dirty.profil) state.profil = Object.assign({ was: '', wen: '', tabu: '' }, p.data());
     if (e.exists && !dirty.stil) state.stil = String(e.data().stil || '');
     const remoteDrafts = (d.docs || []).map((x) => x.data()).filter((x) => x && x.id);
@@ -238,14 +261,15 @@ async function deleteDraft(id) {
   render();
 }
 
-async function saveIdeen() {
-  state.ideen = L.normIdeen({ ideen: state.ideen });
+// Hält eine Idee zuerst in diesem Browser fest, dann im Speicher. Scheitert das, reicht ladeIdeen sie später nach.
+async function saveIdee(i) {
   local.set('ideen', state.ideen);
-  if (!store.remote) return true;
-  ideenGeaendert = true;
-  try { await store.db.doc(ideenPfad()).set({ ideen: state.ideen }); return true; }
-  catch (e) { if (SERVER) { err = L.ablageFehler(ORT, e, 'Die Ideen liegen erst in diesem Browser.'); renderStatus(); } return false; }
-  finally { ideenGeaendert = false; }
+  ideenOffen.merke(i.id);
+  if (!store.remote && !SERVER) return true;
+  ideenZuletzt.set(i.id, Infinity);
+  try { await store.db.doc(ideenPfad() + '/' + i.id).set(JSON.parse(JSON.stringify(i))); ideenOffen.erledigt(i.id); return true; }
+  catch (e) { if (SERVER) { hint = null; err = L.ablageFehler(ORT, e, 'Die Idee liegt erst in diesem Browser und wird später nachgereicht.'); renderStatus(); } return false; }
+  finally { ideenZuletzt.set(i.id, Date.now()); }
 }
 async function speichereDatei(name, blob, ok, fehler) {
   try {
@@ -302,7 +326,11 @@ function writePost(thema) {
     };
     state.v = 0; state.step = 3; state.view = 'neu';
     await saveDraft(state.result);
-    if (!thema && !notiz && state.ideeId) { ideeVerwendet(state.ideeId); state.ideeId = null; }
+    if (!thema && !notiz && state.ideeId) {
+      const idee = state.ideen.find((i) => i.id === state.ideeId);
+      state.ideeId = null;
+      if (idee && L.ideePasst(idee.text, f.stich)) await ideeVerwendet(idee.id);
+    }
   });
 }
 function refine(wunsch) {
@@ -310,7 +338,7 @@ function refine(wunsch) {
   run('Claude überarbeitet den Post: ' + wunsch.split(':')[0], async () => {
     const s = await needSample();
     const target = document.getElementById('post');
-    const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil, einstellungen: state.e }),
+    const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil, einstellungen: state.e, stil: state.stil, angebot: r.angebot }),
       { model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
     const text = L.ohneEszett(String(res.text || '')).trim();
     if (!text) throw new Error('Claude hat keinen Text geliefert. Versuche es noch einmal.');
@@ -357,18 +385,27 @@ function findTopics() {
   });
 }
 // ---------- Ideen-Box ----------
-function ideeFesthalten() {
+async function ideeFesthalten() {
   const idee = L.neueIdee(state.idee, new Date().toISOString(), 'i' + newId().slice(1));
   if (!idee) { err = 'Schreib die Idee zuerst ins Feld, ein Satz reicht.'; renderStatus(); return; }
-  state.ideen = [idee, ...state.ideen]; state.idee = '';
-  hint = 'Idee festgehalten. Beim nächsten Post schlägt die App sie dir vor.';
-  saveIdeen(); render();
+  if (state.ideen.length >= L.IDEEN_ANZAHL) { hint = null; err = 'Die Ideen-Box ist voll (' + L.IDEEN_ANZAHL + ' Ideen). Lösch zuerst ein paar alte.'; renderStatus(); return; }
+  state.ideen = [idee, ...state.ideen]; state.idee = ''; err = null; hint = null;
+  render();
+  if (await saveIdee(idee)) { hint = 'Idee festgehalten. Beim nächsten Post schlägt die App sie dir vor.'; renderStatus(); }
 }
-function ideeVerwendet(id) {
+async function ideeVerwendet(id) {
   const i = state.ideen.find((x) => x.id === id);
-  if (i && !i.verwendet) { i.verwendet = today(); saveIdeen(); }
+  if (i && !i.verwendet) { i.verwendet = today(); await saveIdee(i); }
 }
-function ideeLoeschen(id) { state.ideen = state.ideen.filter((x) => x.id !== id); saveIdeen(); render(); }
+async function ideeLoeschen(id) {
+  if (store.remote || SERVER) {
+    try { await store.db.doc(ideenPfad() + '/' + id).delete(); err = null; }
+    catch (e) { if (SERVER) { err = L.ablageFehler(ORT, e, 'Die Idee ist noch nicht gelöscht.'); renderStatus(); return; } }
+  }
+  ideenWeg.add(id); ideenOffen.erledigt(id);
+  state.ideen = state.ideen.filter((x) => x.id !== id); local.set('ideen', state.ideen);
+  render();
+}
 function ausIdee(i) {
   Object.assign(state.f, { art: 'Stichworte', stich: i.text });
   state.ideeId = i.id; state.step = 1; state.result = null; state.fragen = [];
@@ -464,11 +501,28 @@ async function fotoWaehlen(datei) {
 }
 
 // ---------- Wochenstart-Autopilot ----------
+// Hält fest, dass der Autopilot diese Woche begonnen hat, bevor etwas kostet. true, wenn dieses Gerät das erste war.
+// So läuft er von selbst nur einmal pro Woche, auch wenn er scheitert oder die Entwürfe gelöscht werden.
+async function autopilotBeginnen() {
+  const woche = L.wochenStart(today());
+  const wert = { woche, zeit: new Date().toISOString() };
+  if (!store.remote) {
+    if (SERVER || local.get('autopilot', '') === woche) return false;
+    local.set('autopilot', woche); return true;
+  }
+  const doc = store.db.doc('data/users/' + store.uid + '/lists/autopilot/' + woche);
+  try {
+    if (doc.anlegen) return await doc.anlegen(wert);
+    if ((await doc.get()).exists) return false;
+    await doc.set(wert); return true;
+  } catch { return false; }
+}
 async function autopilot(automatisch) {
   if (busy) return;
   await run('Wochenstart: Claude schreibt zwei Entwürfe für diese Woche', async () => {
     const heute = today(); const woche = L.wochenStart(heute);
-    let quellen = L.autopilotQuellen(state.ideen, state.themen, 2);
+    if (!automatisch) await autopilotBeginnen();
+    let quellen = L.autopilotQuellen(state.ideen, L.themenAktuell(state.themen, state.themenStand, heute), 2, state.drafts);
     if (quellen.length < 2) {
       busy = 'Wochenstart: Claude sucht zuerst aktuelle Themen'; renderStatus();
       const s = await needSample();
@@ -478,9 +532,9 @@ async function autopilot(automatisch) {
       state.themen = L.parseTopics(L.ohneEszett(L.extractJson(res.text)), canSearch && Array.isArray(res.quellen) ? res.quellen : undefined);
       state.themenStand = heute; state.themenOhneSuche = !canSearch; state.themenFokus = '';
       local.set('themen', { themen: state.themen, stand: heute, ohneSuche: !canSearch, fokus: '' });
-      quellen = L.autopilotQuellen(state.ideen, state.themen, 2);
+      quellen = L.autopilotQuellen(state.ideen, state.themen, 2, state.drafts);
     }
-    if (!quellen.length) throw new Error('Keine Ideen und keine Themen gefunden. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
+    if (!quellen.length) throw new Error('Keine offenen Ideen und keine neuen Themen gefunden. Halte eine Idee in der Ideen-Box fest und versuche es noch einmal.');
     const belegt = state.drafts.filter((d) => d.geplant && !d.gepostet).map((d) => d.geplant);
     const termine = L.naechsteTermine(L.lokalerTag(new Date(Date.now() - 86_400_000)), belegt, quellen.length);
     const neu = [];
@@ -501,17 +555,24 @@ async function autopilot(automatisch) {
       };
       if (termine[n]) d.geplant = termine[n];
       await saveDraft(d); neu.push(d);
-      if (q.idee) ideeVerwendet(q.idee.id);
+      if (q.idee) await ideeVerwendet(q.idee.id);
     }
     hint = (automatisch ? 'Wochenstart: ' : '') + (neu.length === 1 ? 'Ein Entwurf liegt' : neu.length + ' Entwürfe liegen') + ' bereit'
       + (neu.some((d) => d.geplant) ? ', eingeplant am ' + neu.filter((d) => d.geplant).map((d) => datumText(d.geplant)).join(' und ') : '') + (neu.some((d) => d.geplant) ? ' ' : '. ') + 'Lies sie vor dem Posten durch.';
   });
 }
 let autopilotGeprueft = false;
-function autopilotWennFaellig() {
+async function autopilotWennFaellig() {
   if (autopilotGeprueft || state.gesperrt) return;
+  if (!L.autopilotFaellig(state.e, state.drafts, today())) return;
+  if (busy) { setTimeout(autopilotWennFaellig, 5000); return; }
   autopilotGeprueft = true;
-  if (L.autopilotFaellig(state.e, state.drafts, today())) autopilot(true);
+  if (!(await autopilotBeginnen())) return;
+  await autopilot(true);
+  if (err && !state.drafts.some((d) => d.autopilot === L.wochenStart(today()))) {
+    err += ' Der Autopilot versucht es diese Woche nicht noch einmal von selbst. Mit «Zwei Entwürfe vorbereiten» startest du ihn neu.';
+    renderStatus();
+  }
 }
 async function saveWochenIcs() {
   await speichereDatei('linkedin-wochenstart.ics', new Blob([L.baueWochenIcs(today(), new Date().toISOString())], { type: 'text/calendar' }),
@@ -877,6 +938,7 @@ function viewResult() {
   if (typeof v.bildzeile !== 'string') v.bildzeile = L.bildzeileOderErsterSatz(v);
   const gesperrt = L.findeVerbotene(v.text, state.e.verboten);
   const muster = L.findeKiMuster(v.text);
+  const laenge = L.postLaenge(v.text);
   const vertraulich = L.vertraulichHinweis(L.findeVertrauliches(v.text, L.firmenAngaben(state.e)), r.ausNotiz);
   return h('div', { class: 'col' }, r.ausThema || r.ausNotiz ? null : steps(),
     h('div', null, h('h1', null, 'Dein Post in drei Varianten'), h('p', { class: 'lead' }, 'Jede Variante beginnt anders. Der erste Satz entscheidet, ob jemand weiterliest.')),
@@ -886,7 +948,9 @@ function viewResult() {
       h('div', { class: 'left' },
         h('div', { class: 'preview' },
           h('div', { class: 'who' }, h('div', { class: 'avatar', 'aria-hidden': 'true' }, 'in'), h('div', null, h('strong', null, 'Vorschau'), h('small', null, 'So erscheint der Text auf LinkedIn'))),
-          h('p', { class: 'post', id: 'post' }, v.text)),
+          h('p', { class: 'post', id: 'post' }, v.text),
+          h('small', { class: 'laenge' + (laenge.zuLang ? ' zuviel' : '') }, laenge.zeichen + ' von ' + L.LINKEDIN_MAX + ' Zeichen')),
+        laenge.zuLang ? h('p', { class: 'notice', role: 'alert' }, 'LinkedIn nimmt höchstens ' + L.LINKEDIN_MAX + ' Zeichen an. Dieser Post ist ' + laenge.zuLang + ' Zeichen zu lang. Klick auf «Kürzer» oder wähl in den Einstellungen nur eine Sprache.') : null,
         v.hook ? hookKarte(v) : null,
         h('div', { class: 'card' }, h('h2', null, 'Bild zum Post'),
           h('p', { class: 'small' }, 'Mit Logo und Farben von flexunite. Lade es herunter und häng es in LinkedIn an den Post an.'),
@@ -926,7 +990,7 @@ function viewResult() {
           ] : h('p', { class: 'small' }, 'Keine der typischen Muster gefunden: keine Gedankenstriche, Floskeln oder Emoji-Listen.'),
           h('p', { class: 'dim' }, 'Die Prüfung kennt nur bekannte Muster. Am natürlichsten wird der Text mit deiner Stilvorlage im Firmenprofil und eigenen Einzelheiten in den Rückfragen.')),
         h('p', { class: 'dim' }, 'Das Tool soll keine Zahlen, Kunden oder Zitate erfinden. Verlass dich trotzdem nicht blind darauf.'),
-        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.f.stich = ''; state.f.notiz = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
+        h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: () => { state.step = 1; state.result = null; state.ideeId = null; state.f.stich = ''; state.f.notiz = ''; state.fragen = []; render(); } }, 'Neuen Post beginnen'))));
 }
 function boostKarte(r) {
   const link = !!L.linkedinPostId(r.linkedinUrl);
@@ -1257,11 +1321,11 @@ function zeichneMuster() { const c = document.getElementById('muster'); if (c) d
 // ---------- Datensicherung ----------
 async function exportiere() {
   try {
-    const daten = L.baueSicherung({ profil: state.profil, stil: state.stil, einstellungen: state.e, entwuerfe: state.drafts }, new Date().toISOString());
+    const daten = L.baueSicherung({ profil: state.profil, stil: state.stil, einstellungen: state.e, entwuerfe: state.drafts, ideen: state.ideen }, new Date().toISOString());
     const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null;
     if (!dl) throw new Error('nicht verfügbar');
     await dl.save({ filename: 'linkedin-post-generator-sicherung-' + today() + '.json', data: new Blob([JSON.stringify(daten, null, 1)], { type: 'application/json' }) });
-    err = null; hint = 'Sicherung gespeichert: Profil, Stilvorlage, Einstellungen und ' + state.drafts.length + ' Entwürfe.';
+    err = null; hint = 'Sicherung gespeichert: Profil, Stilvorlage, Einstellungen, ' + state.drafts.length + ' Entwürfe und ' + state.ideen.length + ' Ideen.';
   } catch { hint = null; err = 'Die Sicherung liess sich hier nicht speichern.'; }
   render();
 }
@@ -1277,21 +1341,24 @@ function importiere() {
     await saveProfil(); if (err) throw new Error(err);
     await saveEinstellungen(); if (err) throw new Error(err);
     for (const d of s.entwuerfe) await saveDraft(d);
+    state.ideen = L.ideenStand(state.ideen, s.ideen, s.ideen.map((i) => i.id));
+    for (const i of s.ideen) { ideenWeg.delete(i.id); await saveIdee(i); }
+    if (err) throw new Error(err);
     state.drafts.sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
     state.sicherung = null;
-    hint = 'Sicherung eingespielt: Profil, Stilvorlage, Einstellungen und ' + s.entwuerfe.length + ' Entwürfe.';
+    hint = 'Sicherung eingespielt: Profil, Stilvorlage, Einstellungen, ' + s.entwuerfe.length + ' Entwürfe und ' + s.ideen.length + ' Ideen.';
   });
 }
 function sicherungKarte() {
   const s = state.sicherung;
   return h('div', { class: 'card' }, h('h2', null, 'Datensicherung'),
-    h('p', { class: 'small' }, 'Eine Datei mit Firmenprofil, Stilvorlage, Einstellungen und allen Entwürfen. Der API-Schlüssel ist nicht darin.'),
+    h('p', { class: 'small' }, 'Eine Datei mit Firmenprofil, Stilvorlage, Einstellungen, allen Entwürfen und der Ideen-Box. Der API-Schlüssel ist nicht darin.'),
     h('div', { class: 'row' },
       h('button', { class: 'btn', type: 'button', disabled: !!busy, onclick: exportiere }, 'Sicherung herunterladen'),
       h('label', { class: 'btn', for: 'import' }, 'Sicherung einspielen …'),
       h('input', { type: 'file', id: 'import', accept: 'application/json,.json', class: 'versteckt', onchange: (e) => waehleSicherung(e.target.files[0]) })),
     s ? h('div', { class: 'notice' },
-      h('p', null, 'Sicherung' + (s.erstellt ? ' vom ' + new Date(s.erstellt).toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' }) : '') + ' mit ' + s.entwuerfe.length + ' Entwürfen. Einspielen ersetzt Firmenprofil, Stilvorlage und Einstellungen. Entwürfe kommen dazu, gleiche werden überschrieben.'),
+      h('p', null, 'Sicherung' + (s.erstellt ? ' vom ' + new Date(s.erstellt).toLocaleString('de-CH', { dateStyle: 'medium', timeStyle: 'short' }) : '') + ' mit ' + s.entwuerfe.length + ' Entwürfen und ' + s.ideen.length + ' Ideen. Einspielen ersetzt Firmenprofil, Stilvorlage und Einstellungen. Entwürfe und Ideen kommen dazu, gleiche werden überschrieben.'),
       h('div', { class: 'row', style: 'margin-top: 10px' },
         h('button', { class: 'btn primary small', type: 'button', disabled: !!busy, onclick: importiere }, 'Jetzt einspielen'),
         h('button', { class: 'btn small', type: 'button', onclick: () => { state.sicherung = null; render(); } }, 'Abbrechen'))) : null);
@@ -1432,6 +1499,8 @@ function render() {
   const view = { neu: viewNeu, ideen: viewIdeen, themen: viewThemen, entwuerfe: viewEntwuerfe, kalender: viewKalender, kommentare: viewKommentare, profil: viewProfil, einstellungen: viewEinstellungen }[state.view] || viewNeu;
   $main.replaceChildren(state.gesperrt ? viewGesperrt() : view());
   redrawBild(); redrawFolien(); zeichneMuster();
+  // Ist das Feld nicht mehr zu sehen, hört auch das Mikrofon auf
+  if (diktat && !document.getElementById(diktat.feld)) diktatStopp();
 }
 
 // ---------- Start ----------

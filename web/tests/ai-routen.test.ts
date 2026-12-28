@@ -41,6 +41,7 @@ let zustand: {
   kiAntwort: string | Error | ((prompt: string) => string);
   ideen: { id: string; text: string; erstellt: string; verwendet?: string | null }[];
   boost: Map<string, string[]>;
+  autopilotLaeufe: Set<string>; themenVergeben: string[];
   gespeicherterSchluessel: { chiffre: string; endung: string; themenSchloss: string } | null;
   buchungen: Map<string, { eingeloest: boolean }>;
   einstellungen: Record<string, unknown>;
@@ -115,6 +116,13 @@ function umfeld(): Umfeld {
     offeneIdeen: async () => zustand.ideen.filter((i) => !i.verwendet),
     ideeVerwendet: async (id, tag) => { const i = zustand.ideen.find((x) => x.id === id); if (i) i.verwendet = tag; },
     autopilotEntwuerfe: async (woche) => zustand.entwuerfe.filter((e) => e.autopilot === woche).length,
+    // Wie die Datenbank: nur der erste Aufruf der Woche gelingt, ein Thema geht in der Firma nur einmal weg
+    autopilotBeginnen: async (woche) => { if (zustand.autopilotLaeufe.has(woche)) return false; zustand.autopilotLaeufe.add(woche); return true; },
+    autopilotThemen: async (_woche, themen, wieViele) => {
+      const frei = themen.filter((t) => !zustand.themenVergeben.includes(t.titel)).slice(0, wieViele);
+      zustand.themenVergeben.push(...frei.map((t) => t.titel));
+      return frei;
+    },
     geplanteTage: async () => zustand.entwuerfe.map((e) => e.geplant).filter((g): g is string => !!g),
     boostSpeichern: async (id, ideen) => { zustand.boost.set(id, ideen); },
   };
@@ -155,7 +163,7 @@ beforeEach(() => {
     posts: 0, limit: 30, entwuerfe: [], themen: new Map(), kiAufrufe: [], kiAntwort: DREI, gespeicherterSchluessel: null, buchungen: new Map(), einstellungen: {},
     hilfen: 0, hilfenLimit: 40,
     kiVerbrauch: { eingabe: 2000, ausgabe: 1000, suchen: 0 }, fehlerVerbrauch: { eingabe: 0, ausgabe: 0, suchen: 0 }, abbruchVerbrauch: { eingabe: 2000, ausgabe: 5, suchen: 0 },
-    waehrendKi: null, ideen: [], boost: new Map(), kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false, kiQuellen: ['https://example.com/'],
+    waehrendKi: null, ideen: [], boost: new Map(), autopilotLaeufe: new Set(), themenVergeben: [], kosten: [], budgetErreicht: false, budget: 50, kostenrahmen: null, themenSchloesser: [], themenSpeichernScheitert: false, kiQuellen: ['https://example.com/'],
   };
 });
 
@@ -782,4 +790,62 @@ test('Wochenstart hält das Monatslimit ein', async () => {
   zustand.entwuerfe = [];
   zustand.limit = 0;
   expect((await ablauf.wochenstart(umfeld(), {})).status).toBe(402);
+});
+
+// ---------- Fünfte Prüfung vom 28.12.2026 ----------
+const themenAntwort = (n: number) => (prompt: string) => (prompt.includes('"varianten"') ? DREI
+  : JSON.stringify({ themen: Array.from({ length: n }, (_, i) => ({ rubrik: 'x', titel: `Thema ${i + 1}`, warum: 'w', quelle_titel: 'q', quelle_url: 'https://example.com/' + (i || '') })) }));
+
+test('Autopilot läuft von selbst nur einmal pro Woche, auch wenn die Entwürfe gelöscht sind', async () => {
+  zustand.ideen = [1, 2, 3, 4].map((n) => ({ id: 'i' + n, text: 'Idee ' + n, erstellt: '2026-12-1' + n }));
+  expect((await ablauf.wochenstart(umfeld(), { automatisch: true })).body).toMatchObject({ schon: false });
+  zustand.entwuerfe = [];
+  const aufrufe = zustand.kiAufrufe.length;
+  expect((await ablauf.wochenstart(umfeld(), { automatisch: true })).body).toMatchObject({ entwuerfe: [], schon: true });
+  expect(zustand.kiAufrufe.length).toBe(aufrufe);
+  // Von Hand geht es weiterhin
+  expect((await ablauf.wochenstart(umfeld(), {})).body).toMatchObject({ schon: false });
+});
+
+test('zwei Fenster gleichzeitig: der Autopilot schreibt nur zwei Entwürfe', async () => {
+  zustand.ideen = [1, 2, 3, 4].map((n) => ({ id: 'i' + n, text: 'Idee ' + n, erstellt: '2026-12-1' + n }));
+  await Promise.all([ablauf.wochenstart(umfeld(), { automatisch: true }), ablauf.wochenstart(umfeld(), { automatisch: true })]);
+  expect(zustand.entwuerfe).toHaveLength(2);
+});
+
+test('scheitert der Autopilot, sagt er, wie es weitergeht, und versucht es nicht von selbst wieder', async () => {
+  zustand.kiAntwort = 'kein JSON';
+  const r = await ablauf.wochenstart(umfeld(), { automatisch: true });
+  expect(r.status).toBe(502);
+  expect((r.body as { meldung: string }).meldung).toContain('Zwei Entwürfe vorbereiten');
+  const aufrufe = zustand.kiAufrufe.length;
+  await ablauf.wochenstart(umfeld(), { automatisch: true });
+  expect(zustand.kiAufrufe.length).toBe(aufrufe);
+});
+
+test('ohne Budget beginnt der Autopilot nicht und verbraucht seinen Lauf nicht', async () => {
+  zustand.budgetErreicht = true;
+  expect((await ablauf.wochenstart(umfeld(), { automatisch: true })).status).toBe(402);
+  expect(zustand.autopilotLaeufe.size).toBe(0);
+});
+
+test('zwei Kollegen ohne Ideen bekommen verschiedene Themen', async () => {
+  zustand.kiQuellen = ['https://example.com/', 'https://example.com/1', 'https://example.com/2'];
+  zustand.kiAntwort = themenAntwort(3);
+  await ablauf.wochenstart(umfeld(), {});
+  expect(zustand.entwuerfe.map((e) => e.titel)).toEqual(['Thema 1', 'Thema 2']);
+  zustand.entwuerfe = [];
+  await ablauf.wochenstart(umfeld(), {});
+  expect(zustand.entwuerfe.map((e) => e.titel)).toEqual(['Thema 3']);
+});
+
+test('Überarbeiten kennt Angebot und Stilvorlage', async () => {
+  zustand.einstellungen = { angebote: 'Checkliste', kontaktStichwort: 'CHECK' };
+  await ablauf.post(umfeld(), { ...eingabe, ziel: 'Anfragen gewinnen', angebot: 'Checkliste' });
+  zustand.kiAntwort = 'Kürzerer Text';
+  const r = await ablauf.ueberarbeiten(umfeld(), { entwurfId: 'e1', variante: 0, wunsch: 'Kürzer' });
+  for await (const teil of r.strom!) void teil;
+  const prompt = zustand.kiAufrufe.at(-1)!.prompt;
+  expect(prompt).toContain('«CHECK»');
+  expect(prompt).toContain('kurz und trocken');
 });

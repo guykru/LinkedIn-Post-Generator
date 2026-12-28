@@ -4,7 +4,7 @@ import http from 'node:http';
 import { isIP } from 'node:net';
 import { readFile } from 'node:fs/promises';
 import Anthropic from '@anthropic-ai/sdk';
-import { ENTWUERFE, bereinigt, pruefungFuer } from './daten.js';
+import { LISTEN, bereinigt, pruefungFuer } from './daten.js';
 import { KI_INTERN, kiVorgaben, kiWertGueltig, modellListe, monatVon, monatsstand } from './verbrauch.js';
 import { frageClaude } from '../prototype/claude-auftrag.js';
 import { PIN_FORM } from './pin.js';
@@ -174,13 +174,14 @@ export function createApp({ client = null, ki = { client, quelle: null }, aktual
   }
   async function gespeichertes(req, res, pfad) {
     const passt = daten && pruefungFuer(pfad);
-    if (!passt && !(daten && pfad === ENTWUERFE)) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
+    if (!passt && !(daten && LISTEN.includes(pfad))) throw new Meldung('nicht_gefunden', 'Nicht gefunden.', 404);
     let antwort = { ok: true };
-    if (req.method === 'GET') antwort = passt ? { wert: daten.lies(pfad) } : { werte: daten.entwuerfe() };
+    if (req.method === 'GET') antwort = passt ? { wert: daten.lies(pfad) } : { werte: daten.liste(pfad) };
     else if (req.method === 'PUT' && passt) {
       const wert = await liesJson(req);
       if (!passt(wert)) throw new Meldung('ungueltig', 'Diese Daten lassen sich nicht speichern.', 400);
-      daten.setze(pfad, bereinigt(pfad, wert));
+      if (req.headers['if-none-match'] === '*') antwort = { ok: true, neu: daten.legeAn(pfad, bereinigt(pfad, wert)) };
+      else daten.setze(pfad, bereinigt(pfad, wert));
     } else if (req.method === 'DELETE' && passt) {
       pruefeHerkunft(req);
       daten.loesche(pfad);

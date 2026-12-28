@@ -31,6 +31,7 @@ test('Bilder der Web-App', async ({ browser, request }) => {
   await page.getByRole('button', { name: 'Drei Varianten schreiben' }).click();
   await page.locator('canvas#bild').waitFor();
   await page.waitForTimeout(500);
+  await page.evaluate(() => window.scrollTo(0, 0)); // sonst rutscht die feste Seitenleiste im Bild nach unten
   await page.screenshot({ path: `${ZIEL}/web-varianten.png`, fullPage: true });
   await page.goto('/themen');
   await page.getByRole('button', { name: 'Aktuelle Themen suchen' }).click();

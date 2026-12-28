@@ -49,6 +49,9 @@ export const hashtagListe = L.hashtagListe as (text: unknown) => string[];
 export const findeVerbotene = L.findeVerbotene as (text: unknown, verboten: unknown) => string[];
 export const abschluss = L.abschluss as (text: string, einstellungen: E) => string;
 export const clip = L.clip as (v: unknown) => string;
+export const LINKEDIN_MAX: number = L.LINKEDIN_MAX;
+/** Zeichen des Posts und wie viele davon über der Grenze von LinkedIn liegen */
+export const postLaenge = L.postLaenge as (text: unknown) => { zeichen: number; zuLang: number };
 export const safeUrl = L.safeUrl as (u: unknown) => string | null;
 
 export const buildQuestionsPrompt = L.buildQuestionsPrompt as (a: { stichworte: string; ton: string; branche: string; profil?: Profil | null }) => string;
@@ -74,7 +77,7 @@ export const buildTopicsPrompt = L.buildTopicsPrompt as (a: { branche: string; h
 /** quellen: Adressen aus der Websuche. Ist die Liste da, bleiben nur Themen mit einem Link daraus. */
 export const parseTopics = L.parseTopics as (value: unknown, quellen?: string[]) => Thema[];
 export const quellenAusAntwort = L.quellenAusAntwort as (content: unknown) => string[];
-export const buildRefinePrompt = L.buildRefinePrompt as (a: { text: string; wunsch: string; profil?: Profil | null; einstellungen?: E }) => string;
+export const buildRefinePrompt = L.buildRefinePrompt as (a: { text: string; wunsch: string; profil?: Profil | null; einstellungen?: E; stil?: string; angebot?: string | null }) => string;
 
 export const hookVon = L.hookVon as (text: unknown) => string;
 export const mitNeuemHook = L.mitNeuemHook as (text: string, hook: string) => string;
@@ -128,6 +131,8 @@ export const mitDiktat = L.mitDiktat as (alt: string, neu: string) => string;
 export interface Idee { id: string; text: string; erstellt: string; verwendet?: string | null }
 export const IDEE_MAX: number = L.IDEE_MAX;
 export const IDEEN_ANZAHL: number = L.IDEEN_ANZAHL;
+/** Gehört der Text noch zur gewählten Idee? */
+export const ideePasst = L.ideePasst as (idee: string, text: string) => boolean;
 export const offeneIdeen = L.offeneIdeen as <T extends { erstellt: string; verwendet?: string | null }>(ideen: T[]) => T[];
 export interface Zahlen { id: string; url: string; datum: string; interaktionen: number; impressionen: number }
 export const leseXlsx = L.leseXlsx as (bytes: Uint8Array) => Promise<{ name: string; zeilen: string[][] }[]>;

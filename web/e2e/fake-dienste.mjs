@@ -61,6 +61,9 @@ function filter(zeilen, url) {
     // Nur die Form, die der Kalender braucht: or=(gepostet.eq.true,geplant.not.is.null)
     if (k === 'or') out = out.filter((r) => v.slice(1, -1).split(',').some((b) => { const [f, ...rest] = b.split('.'); const w = rest.join('.'); return w === 'not.is.null' ? r[f] != null : w.startsWith('eq.') ? String(r[f]) === w.slice(3) : false; }));
   }
+  // Wie Supabase: Sortierung nach erstellt und Obergrenze gelten wirklich
+  if (String(url.searchParams.get('order')).startsWith('erstellt.')) { const s = url.searchParams.get('order').includes('desc') ? -1 : 1; out = [...out].sort((a, b) => s * String(a.erstellt).localeCompare(String(b.erstellt))); }
+  if (url.searchParams.has('limit')) out = out.slice(0, Number(url.searchParams.get('limit')));
   return out;
 }
 
@@ -125,6 +128,8 @@ const RPC = {
     if (i >= 0) t[i] = zeile; else t.push(zeile);
     return null;
   },
+  autopilot_beginnen: () => { if (z.autopilotBegonnen) return false; z.autopilotBegonnen = true; return true; },
+  autopilot_themen: (a) => a.p_themen.map((_, i) => i).slice(0, a.p_anzahl),
   hilfe_buchen: () => {
     if (z.hilfen >= z.hilfenLimit) return [{ erlaubt: false, limit_pro_tag: z.hilfenLimit }];
     z.hilfen += 1;
@@ -211,7 +216,7 @@ http.createServer(async (req, res) => {
     };
     // count: 'exact' mit head: true fragt nur die Zahl ab
     if (req.method === 'HEAD') { const n = filter(t, url).length; res.writeHead(200, { 'Content-Range': n ? `0-${n - 1}/${n}` : '*/0' }); return res.end(); }
-    if (req.method === 'GET') return antworte(name === 'entwuerfe' ? [...filter(t, url)].reverse() : filter(t, url));
+    if (req.method === 'GET') return antworte(filter(t, url));
     if (req.method === 'POST') {
       const body = await lesen(req);
       const zeile = { ...body };

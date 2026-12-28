@@ -1,6 +1,9 @@
 // Reine Funktionen: Aufträge an die KI bauen und Antworten prüfen. Keine Oberfläche, kein Netz.
 
 export const MAX_INPUT = 4000;
+// Fertige Posts dürfen länger sein als Eingaben: Zweisprachig kommen gut 4400 Zeichen zusammen.
+export const POST_MAX = 8000;
+export const LINKEDIN_MAX = 3000; // mehr Zeichen nimmt LinkedIn pro Beitrag nicht an
 export const TOENE = ['Fachlich', 'Lustig', 'Persönlich', 'Provokant'];
 export const LAENGEN = ['Kurz', 'Mittel', 'Lang'];
 export const BRANCHEN = ['IT und Infrastruktur'];
@@ -126,7 +129,7 @@ function spracheZeile(e) {
   const sicht = 'aus Sicht eines Technikers, nicht eines Verkäufers';
   if (e.sprache === 'Englisch') return `- Schreibe den Post auf Englisch, in schlichtem, natürlichem Englisch, ${sicht}. Titel und Prüfliste bleiben auf Deutsch.`;
   const deutsch = `in der ${e.anrede}-Form gegenüber Lesern, ${sicht}`;
-  if (e.sprache === 'Beides') return `- Schreibe jeden Post zweisprachig: zuerst vollständig auf Deutsch, ${deutsch}, dann eine Zeile nur mit „English version:“, dann denselben Post auf Englisch. Die Längenvorgabe gilt je Sprache, Hashtags stehen nur einmal ganz am Ende.`;
+  if (e.sprache === 'Beides') return `- Schreibe jeden Post zweisprachig: zuerst vollständig auf Deutsch, ${deutsch}, dann eine Zeile nur mit „English version:“, dann denselben Post auf Englisch. Die Längenvorgabe gilt je Sprache, beide Sprachen zusammen höchstens 2800 Zeichen, weil LinkedIn nicht mehr annimmt. Hashtags stehen nur einmal ganz am Ende.`;
   return `- Schreibe auf Deutsch, ${deutsch}.`;
 }
 
@@ -172,6 +175,13 @@ export function abschluss(text, einstellungen) {
 
 export function clip(v) {
   return String(v ?? '').trim().slice(0, MAX_INPUT);
+}
+
+const clipPost = (v) => String(v ?? '').trim().slice(0, POST_MAX);
+// Länge eines Posts, so wie LinkedIn zählt, und wie viele Zeichen er über der Grenze liegt
+export function postLaenge(text) {
+  const zeichen = String(text ?? '').trim().length;
+  return { zeichen, zuLang: Math.max(0, zeichen - LINKEDIN_MAX) };
 }
 
 export function safeUrl(u) {
@@ -251,6 +261,8 @@ function zielBlock(angebot, einstellungen) {
   ].join('\n');
 }
 
+const stilBlock = (stil) => `Stilvorlage. So schreibt der Nutzer selbst. Die Stilvorlage hat Vorrang vor allen Stilregeln weiter unten: Übernimm Satzlänge, Wortwahl, Eigenheiten und Haltung so genau, dass ein Kollege den Autor erkennen würde. Übernimm nicht den Inhalt:\n<stil>\n${clip(stil)}\n</stil>`;
+
 export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil, antworten, thema, meinung, einstellungen, notiz, serie, beispiele, ziel, angebot }) {
   const anfragen = ziel === 'Anfragen gewinnen' && !!clip(angebot);
   const parts = [
@@ -264,7 +276,7 @@ export function buildPostPrompt({ stichworte, ton, laenge, branche, profil, stil
     profilBlock(profil),
   ];
   if (clip(stil)) {
-    parts.push('', `Stilvorlage. So schreibt der Nutzer selbst. Die Stilvorlage hat Vorrang vor allen Stilregeln weiter unten: Übernimm Satzlänge, Wortwahl, Eigenheiten und Haltung so genau, dass ein Kollege den Autor erkennen würde. Übernimm nicht den Inhalt:\n<stil>\n${clip(stil)}\n</stil>`);
+    parts.push('', stilBlock(stil));
   }
   if (thema) {
     const url = safeUrl(thema.quelle_url);
@@ -383,19 +395,23 @@ export function parseTopics(value, quellen) {
   return themen;
 }
 
-export function buildRefinePrompt({ text, wunsch, profil, einstellungen }) {
+// angebot: gesetzt, wenn der Post Anfragen gewinnen soll. Dann bleibt der Aufruf am Schluss erhalten.
+export function buildRefinePrompt({ text, wunsch, profil, einstellungen, stil, angebot }) {
+  const anfragen = !!clip(angebot);
   return [
     'Überarbeite diesen LinkedIn-Post nach dem Wunsch des Nutzers. Inhalt und Fakten bleiben gleich.',
     `Wunsch: ${clip(wunsch)}`,
     profilBlock(profil),
+    ...(clip(stil) ? ['', stilBlock(stil)] : []),
+    ...(anfragen ? ['', zielBlock(angebot, einstellungen)] : []),
     '',
     EHRLICH,
     '',
-    handwerk(einstellungen),
+    handwerk(einstellungen, anfragen),
     '',
     NATUERLICH,
     '',
-    `Der Post:\n<post>\n${clip(text)}\n</post>`,
+    `Der Post:\n<post>\n${clipPost(text)}\n</post>`,
     '',
     'Antworte nur mit dem überarbeiteten Post als reinem Text, ohne Einleitung und ohne Anführungszeichen.',
   ].join('\n');
@@ -437,7 +453,7 @@ export function buildHookPrompt({ text, profil, einstellungen, vorher }) {
     vorher && vorher.satz ? `Du hast diesen Post schon einmal bewertet. Damals lautete die erste Zeile so und bekam die Note ${vorher.note}:\n<frueher>\n${clip(vorher.satz)}\n${clip(vorher.urteil || '')}\n</frueher>\nVerwende denselben Massstab. Ist die neue erste Zeile besser als die frühere, muss ihre Note höher sein, ist sie schwächer, tiefer.\n` : null,
     `Die erste Zeile:\n<hook>\n${clip(hookVon(text))}\n</hook>`,
     '',
-    `Der ganze Post:\n<post>\n${clip(text)}\n</post>`,
+    `Der ganze Post:\n<post>\n${clipPost(text)}\n</post>`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
     '{"note": 7, "urteil": "ein Satz", "vorschlaege": [{"text": "Einstieg 1", "note": 8}, {"text": "Einstieg 2", "note": 8}, {"text": "Einstieg 3", "note": 9}]}',
@@ -495,7 +511,7 @@ export function buildCarouselPrompt({ text, einstellungen }) {
     '',
     EHRLICH,
     '',
-    `Der Post:\n<post>\n${clip(text)}\n</post>`,
+    `Der Post:\n<post>\n${clipPost(text)}\n</post>`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
     '{"folien": [{"titel": "Titel der Folie", "text": "Text der Folie"}]}',
@@ -608,6 +624,7 @@ export function speicherOrt({ remote, ort, gesperrt }) {
 // Meldung, wenn die Ablage (Server oder OneDrive) nicht mitmacht. Fehlt die Freigabe, zählt deren eigene Erklärung.
 export function ablageFehler(ort, fehler, rest) {
   if (fehler && fehler.code === 'keine_freigabe' && fehler.message) return fehler.message;
+  if (fehler && fehler.code === 'zu_gross') return 'Das ist zu gross zum Speichern. ' + rest;
   return (ort === 'onedrive' ? 'OneDrive ist' : 'Der Server ist') + ' nicht erreichbar. ' + rest;
 }
 
@@ -630,8 +647,8 @@ export function istEntwurf(w) {
     && Array.isArray(w.varianten) && w.varianten.length > 0 && w.varianten.every((v) => istObjekt(v) && typeof v.text === 'string');
 }
 
-export function baueSicherung({ profil, stil, einstellungen, entwuerfe }, erstellt) {
-  return { art: SICHERUNG, version: 1, erstellt, profil, stil, einstellungen, entwuerfe };
+export function baueSicherung({ profil, stil, einstellungen, entwuerfe, ideen = [] }, erstellt) {
+  return { art: SICHERUNG, version: 1, erstellt, profil, stil, einstellungen, entwuerfe, ideen };
 }
 
 // Liest eine Sicherung und behält nur, was die App kennt. Wirft, wenn die Datei keine Sicherung ist.
@@ -646,6 +663,7 @@ export function leseSicherung(text) {
     stil: typeof w.stil === 'string' ? clip(w.stil) : '',
     einstellungen: normEinstellungen(w.einstellungen),
     entwuerfe: (Array.isArray(w.entwuerfe) ? w.entwuerfe : []).filter(istEntwurf),
+    ideen: normIdeen(w),
   };
 }
 
@@ -675,12 +693,21 @@ export function findeKiMuster(text) {
 
 // ---------- Vertrauliches in Posts ----------
 // Geprüft wird jeder Post, nicht nur solche aus Tickets: Solche Angaben können auch in Stichworten oder Antworten stehen.
+// Vier Zahlen mit Punkten sind auch Versionen, etwa NetScaler 14.1.38.53. Private Adressen gelten immer als Adresse.
+function istIpAdresse(t, i) {
+  const wert = /^[\d.]+/.exec(t.slice(i))[0].replace(/\.$/, '');
+  const [a, b, ...rest] = wert.split('.').map(Number);
+  if ([a, b, ...rest].some((n) => n > 255)) return false;
+  if (a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return true;
+  const davor = t.slice(Math.max(0, i - 40), i).split('\n').pop();
+  return !/\b(?:version|build|release|firmware)\b/i.test(davor) && !/\b(?:NetScaler|ADC|VDA|ESXi|vCenter|v)[\s.]*$/i.test(davor);
+}
 const VERTRAULICH = [
   ['Mail-Adresse', /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g],
-  ['IP-Adresse', /\b\d{1,3}(?:\.\d{1,3}){3}\b/g],
+  ['IP-Adresse', /\b\d{1,3}(?:\.\d{1,3}){3}\b/g, istIpAdresse],
   ['Interner Rechnername', /\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|intern|internal|corp)\b/gi],
-  // Öffentliche Kennungen wie CVE-2026-1234 oder ISO-27001 sind keine Tickets
-  ['Ticketnummer', /\b(?:(?!(?:CVE|ISO|DIN|EN|IEC)-)[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
+  // Öffentliche Kennungen wie CVE-2026-1234, KB-5031, RFC-1918 oder die Prüfung AZ-104 sind keine Tickets
+  ['Ticketnummer', /\b(?:(?!(?:CVE|ISO|DIN|EN|IEC|IEEE|RFC|KB|BSI|VDE|NIS|CIS|SHA|AES|UTF|USB|TLS|TCP|UDP|WIN)-|(?:AZ|MS|SC|MD|PL|DP|AI|MB)-\d{3}\b)[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
 ];
 // erlaubt: Text mit Angaben, die die Firma selbst hinterlegt hat (Kontakt, Schlusszeile, Angebote). Was darin steht,
 // gilt nicht als vertraulich.
@@ -688,8 +715,8 @@ export function findeVertrauliches(text, erlaubt = '') {
   let t = String(text ?? '');
   const frei = String(erlaubt ?? '');
   const funde = [];
-  for (const [grund, muster] of VERTRAULICH) {
-    for (const m of t.matchAll(muster)) if (!frei.includes(m[0])) funde.push({ grund, stelle: m[0] });
+  for (const [grund, muster, gilt] of VERTRAULICH) {
+    for (const m of t.matchAll(muster)) if (!frei.includes(m[0]) && (!gilt || gilt(t, m.index))) funde.push({ grund, stelle: m[0] });
     t = t.replace(muster, ' ');
   }
   return funde;
@@ -796,7 +823,7 @@ export function buildReplyPrompt({ kommentar, post, profil, einstellungen, angeb
     NATUERLICH,
     '- Schweizer Rechtschreibung: nie Eszett, immer „ss“.',
     '',
-    `Der Post des Nutzers:\n<post>\n${clip(post) || 'nicht angegeben'}\n</post>`,
+    `Der Post des Nutzers:\n<post>\n${clipPost(post) || 'nicht angegeben'}\n</post>`,
     '',
     `Der Kommentar:\n<kommentar>\n${clip(kommentar)}\n</kommentar>`,
     '',
@@ -870,7 +897,9 @@ export function linkedinPostId(url) {
   let u;
   try { u = new URL(String(url || '').trim()); } catch { return null; }
   if (u.protocol !== 'https:' || !/(^|\.)linkedin\.com$/.test(u.hostname)) return null;
-  const m = decodeURIComponent(u.pathname).match(/(?:activity|ugcPost|share)[:-](\d{10,25})/);
+  let pfad;
+  try { pfad = decodeURIComponent(u.pathname); } catch { return null; }
+  const m = pfad.match(/(?:activity|ugcPost|share)[:-](\d{10,25})/);
   return m ? m[1] : null;
 }
 export function buildBoostPrompt({ post, profil, einstellungen }) {
@@ -889,7 +918,7 @@ export function buildBoostPrompt({ post, profil, einstellungen }) {
     NATUERLICH,
     '- Schweizer Rechtschreibung: nie Eszett, immer „ss“.',
     '',
-    `Der Post:\n<post>\n${clip(post)}\n</post>`,
+    `Der Post:\n<post>\n${clipPost(post)}\n</post>`,
     '',
     'Antworte nur mit JSON in genau dieser Form, ohne weiteren Text:',
     '{"ideen": ["Idee 1", "Idee 2", "Idee 3", "Idee 4"]}',
@@ -938,7 +967,20 @@ export function normIdeen(wert) {
     gesehen.add(i.id);
     liste.push(typeof i.verwendet === 'string' ? { id: i.id, text: i.text, erstellt: i.erstellt, verwendet: i.verwendet } : { id: i.id, text: i.text, erstellt: i.erstellt });
   }
-  return liste.slice(0, IDEEN_ANZAHL);
+  return liste;
+}
+// Was die Ideen-Box zeigt: der Stand des Speichers, dazu Ideen dieses Geräts, deren Speichern noch aussteht.
+// Eine Idee, die nur in einem alten Stand dieses Geräts steht, wurde anderswo gelöscht und kommt nicht zurück.
+export function ideenStand(gespeichert, lokal, ausstehend) {
+  const hier = normIdeen({ ideen: lokal }).filter((i) => (ausstehend || []).includes(i.id));
+  return normIdeen({ ideen: [...hier, ...(gespeichert || [])] }).sort((a, b) => String(b.erstellt).localeCompare(String(a.erstellt)));
+}
+// Gehört der Text noch zur gewählten Idee? Angepasste Stichworte ja, ein anderes Thema nein.
+export function ideePasst(idee, text) {
+  const worte = (t) => new Set(String(t ?? '').toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || []);
+  const a = worte(idee), b = worte(text);
+  if (!a.size) return String(idee ?? '').trim() === String(text ?? '').trim();
+  return [...a].filter((w) => b.has(w)).length / a.size >= 0.3;
 }
 export const offeneIdeen = (ideen) => (ideen || []).filter((i) => !i.verwendet).sort((a, b) => String(a.erstellt).localeCompare(String(b.erstellt)));
 
@@ -1112,8 +1154,16 @@ export function autopilotFaellig(einstellungen, entwuerfe, heute) {
   const woche = wochenStart(heute);
   return normEinstellungen(einstellungen).autopilot === 'an' && !(entwuerfe || []).some((d) => d && d.autopilot === woche);
 }
-export function autopilotQuellen(ideen, themen, wieViele) {
-  return [...offeneIdeen(ideen).map((idee) => ({ idee })), ...(themen || []).map((thema) => ({ thema }))].slice(0, wieViele);
+// Themen gelten für die Woche, in der sie gesucht wurden. Ältere sind nicht mehr aktuell.
+export function themenAktuell(themen, stand, heute) {
+  return Array.isArray(themen) && stand && stand >= wochenStart(heute) ? themen : [];
+}
+// Zuerst offene Ideen, dann Themen, zu denen es noch keinen Entwurf gibt
+export function autopilotQuellen(ideen, themen, wieViele, entwuerfe = []) {
+  const titel = (t) => String(t || '').trim().toLowerCase().slice(0, 80);
+  const da = new Set((entwuerfe || []).flatMap((d) => (d ? [titel(d.titel), d.quelle && d.quelle.url] : [])).filter(Boolean));
+  const frei = (themen || []).filter((t) => !da.has(titel(t.titel)) && !(t.quelle_url && da.has(t.quelle_url)));
+  return [...offeneIdeen(ideen).map((idee) => ({ idee })), ...frei.map((thema) => ({ thema }))].slice(0, wieViele);
 }
 // Wiederkehrender Termin jeden Montag um 8 Uhr: Woche planen, Entwürfe ansehen
 export function baueWochenIcs(heute, jetzt) {
