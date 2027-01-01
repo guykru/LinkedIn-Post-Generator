@@ -155,21 +155,33 @@ function handwerk(einstellungen, anfragen = false) {
 
 const NUR_HASHTAGS = /^(#[\p{L}\p{N}_]+\s*)+$/u;
 
+// Hashtags direkt nach dem Satzende der letzten Textzeile, z. B. «Wie macht ihr das? #Citrix #IT»
+const HASHTAGS_AM_ZEILENENDE = /^(.*[.!?…»“")])\s+((?:#[\p{L}\p{N}_]+\s*)+)$/u;
+
 // Sorgt dafür, dass Signatur und feste Hashtags sicher im Post stehen, auch wenn die KI sie vergessen hat.
+// Hashtags der KI werden eingesammelt, wo immer sie am Schluss stehen: als eigene Zeilen, vor der Signatur
+// oder am Ende der letzten Textzeile. So stehen sie nur einmal am Ende und die Obergrenze gilt sicher.
 export function abschluss(text, einstellungen) {
   const e = normEinstellungen(einstellungen);
   let zeilen = String(text ?? '').trimEnd().split('\n');
-  let tags = '';
-  if (NUR_HASHTAGS.test(zeilen.at(-1).trim())) { tags = zeilen.pop().trim(); while (zeilen.length && !zeilen.at(-1).trim()) zeilen.pop(); }
+  const leerWeg = () => { while (zeilen.length && !zeilen.at(-1).trim()) zeilen.pop(); };
+  const tagZeilen = () => {
+    const gefunden = [];
+    for (leerWeg(); zeilen.length && NUR_HASHTAGS.test(zeilen.at(-1).trim()); leerWeg()) gefunden.unshift(...zeilen.pop().trim().split(/\s+/));
+    return gefunden;
+  };
+  const vonKi = tagZeilen();
+  if (e.signatur && zeilen.length && zeilen.at(-1).trim() === e.signatur) { zeilen.pop(); vonKi.push(...tagZeilen()); }
+  const ende = zeilen.length ? zeilen.at(-1).match(HASHTAGS_AM_ZEILENENDE) : null;
+  if (ende) { zeilen[zeilen.length - 1] = ende[1]; vonKi.push(...ende[2].trim().split(/\s+/)); }
   let rumpf = zeilen.join('\n');
   if (e.signatur && !rumpf.includes(e.signatur)) rumpf += '\n\n' + e.signatur;
   // Feste Hashtags zuerst, danach die passenden der KI, zusammen höchstens so viele wie erlaubt.
   // Schreibt die KI einen festen Hashtag schon selbst, bleibt ihre Schreibweise.
-  const vonKi = tags.split(/\s+/).filter(Boolean);
   const klein = (t) => t.toLowerCase();
   const fest = hashtagListe(e.hashtagsFest).map((t) => vonKi.find((k) => klein(k) === klein(t)) || t);
-  const alle = [...fest, ...vonKi.filter((k) => !fest.some((t) => klein(t) === klein(k)))].slice(0, e.hashtagZahl);
-  tags = alle.join(' ');
+  const alle = [...fest, ...vonKi].filter((t, i, a) => a.findIndex((x) => klein(x) === klein(t)) === i).slice(0, e.hashtagZahl);
+  const tags = alle.join(' ');
   return tags ? rumpf + '\n\n' + tags : rumpf;
 }
 
@@ -707,7 +719,7 @@ const VERTRAULICH = [
   ['IP-Adresse', /\b\d{1,3}(?:\.\d{1,3}){3}\b/g, istIpAdresse],
   ['Interner Rechnername', /\b[\w-]+(?:\.[\w-]+)*\.(?:local|lan|intern|internal|corp)\b/gi],
   // Öffentliche Kennungen wie CVE-2026-1234, KB-5031, RFC-1918 oder die Prüfung AZ-104 sind keine Tickets
-  ['Ticketnummer', /\b(?:(?!(?:CVE|ISO|DIN|EN|IEC|IEEE|RFC|KB|BSI|VDE|NIS|CIS|SHA|AES|UTF|USB|TLS|TCP|UDP|WIN)-|(?:AZ|MS|SC|MD|PL|DP|AI|MB)-\d{3}\b)[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
+  ['Ticketnummer', /\b(?:(?!(?:CVE|ISO|DIN|EN|IEC|IEEE|RFC|KB|BSI|VDE|NIS|CIS|SHA|AES|UTF|USB|TLS|TCP|UDP|WIN|COVID|SARS|HTTP|HTTPS|WPA)-|(?:AZ|MS|SC|MD|PL|DP|AI|MB)-\d{3}\b|(?:IT|KI|AI)-(?:19|20)\d{2}\b)[A-Z]{2,10}-\d{2,}|(?:INC|REQ|CHG|RITM|SR)\d{4,})\b/g],
 ];
 // erlaubt: Text mit Angaben, die die Firma selbst hinterlegt hat (Kontakt, Schlusszeile, Angebote). Was darin steht,
 // gilt nicht als vertraulich.
@@ -1117,6 +1129,7 @@ export function linkedinZahlen(tabellen) {
 }
 // Ordnet die Zahlen den Entwürfen zu: über den gespeicherten Link, sonst über den einzigen geposteten Entwurf
 // ohne Link, der für diesen Tag geplant war. Liefert die geänderten Entwürfe und wie viele Posts offen blieben.
+// Fehlt im Export eine Zahl (der Post steht nur in einer der beiden Tabellen), bleibt die bisherige stehen.
 export function zahlenZuordnen(entwuerfe, zahlen) {
   const liste = (entwuerfe || []).filter((d) => d && Array.isArray(d.varianten));
   const vergeben = new Set(); const zugeordnet = []; let offen = 0;
@@ -1130,7 +1143,7 @@ export function zahlenZuordnen(entwuerfe, zahlen) {
     vergeben.add(d.id);
     const e = d.ergebnis || {};
     zugeordnet.push({ ...d, gepostet: true, linkedinUrl: d.linkedinUrl || z.url,
-      ergebnis: { variante: Number(e.variante) || 0, reaktionen: anzahl(e.reaktionen), kommentare: anzahl(e.kommentare), aufrufe: z.impressionen, interaktionen: z.interaktionen } });
+      ergebnis: { variante: Number(e.variante) || 0, reaktionen: anzahl(e.reaktionen), kommentare: anzahl(e.kommentare), aufrufe: z.impressionen || anzahl(e.aufrufe), interaktionen: z.interaktionen || anzahl(e.interaktionen) } });
   }
   return { zugeordnet, offen };
 }
