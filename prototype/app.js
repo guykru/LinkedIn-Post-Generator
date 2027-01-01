@@ -335,16 +335,22 @@ function writePost(thema) {
 }
 function refine(wunsch) {
   const r = state.result; if (!r) return;
+  // Die Variante steht fest, bevor Claude antwortet: Wer während des Laufs einen anderen Entwurf
+  // oder eine andere Variante öffnet, bekommt das Ergebnis nicht dort hineingeschrieben.
+  const v = r.varianten[state.v];
+  const sichtbar = () => state.result === r && r.varianten[state.v] === v;
   run('Claude überarbeitet den Post: ' + wunsch.split(':')[0], async () => {
     const s = await needSample();
-    const target = document.getElementById('post');
-    const res = await s(L.buildRefinePrompt({ text: r.varianten[state.v].text, wunsch, profil: state.profil, einstellungen: state.e, stil: state.stil, angebot: r.angebot }),
-      { model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false, onText: ({ text }) => { const el = document.getElementById('post') || target; if (el && text) el.textContent = L.ohneEszett(text); } });
+    const res = await s(L.buildRefinePrompt({ text: v.text, wunsch, profil: state.profil, einstellungen: state.e, stil: state.stil, angebot: r.angebot }),
+      { model: MODEL, modelTier: L.modelTierFuer(state.gruendlichkeit), cache: false, onText: ({ text }) => { const el = sichtbar() ? document.getElementById('post') : null; if (el && text) el.textContent = L.ohneEszett(text); } });
     const text = L.ohneEszett(String(res.text || '')).trim();
     if (!text) throw new Error('Claude hat keinen Text geliefert. Versuche es noch einmal.');
     // Der Einstieg kann sich geändert haben: eine alte Bewertung und alte Folien passen nicht mehr
-    Object.assign(r.varianten[state.v], { text: L.abschluss(text, state.e), hook: null, folien: null });
+    // Inzwischen gelöscht: nicht wieder anlegen
+    if (!state.drafts.some((d) => d.id === r.id)) return;
+    Object.assign(v, { text: L.abschluss(text, state.e), hook: null, folien: null });
     await saveDraft(r);
+    if (!sichtbar()) hint = 'Der überarbeitete Text ist im Entwurf «' + L.ohneEszett(String(r.titel || 'ohne Titel')) + '» gespeichert.';
   });
 }
 function hookCheck() {
